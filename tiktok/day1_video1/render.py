@@ -57,6 +57,25 @@ def assets(a,directory):
                     except (requests.RequestException,OSError,ValueError):continue
             if not valid:raise RuntimeError(f'Mandatory official {kind} unavailable for {p["name"]}; no substitute image.')
         manifest[pid]={'photo':str(photo),'crest':str(badge),'photo_receipt':json.loads(photo.with_suffix('.json').read_text()),'crest_receipt':json.loads(badge.with_suffix('.json').read_text())}
+        if p.get('fixtures'):
+            fixture_rows=[]
+            for fixture in p['fixtures']:
+                opponents=[]
+                for opponent in fixture['opponents']:
+                    code=int(opponent['code']);path=directory/f'fixture_team_{code}.png';receipt=path.with_suffix('.json')
+                    candidates=[f'https://resources.premierleague.com/premierleague/badges/{size}/t{code}.png' for size in (100,70)]
+                    valid=False
+                    if path.is_file() and receipt.is_file():
+                        old=json.loads(receipt.read_text());valid=old.get('sha256')==sha(path) and old.get('url') in candidates
+                    if not valid:
+                        for url in candidates:
+                            try:
+                                download_image(url,path);receipt.write_text(json.dumps({'url':url,'sha256':sha(path)}));valid=True;break
+                            except (requests.RequestException,OSError,ValueError):continue
+                    if not valid:raise RuntimeError('Mandatory official fixture crest unavailable')
+                    opponents.append({**opponent,'crest':str(path),'receipt':json.loads(receipt.read_text())})
+                fixture_rows.append({**fixture,'opponents':opponents})
+            manifest[pid]['fixtures']=fixture_rows
     return manifest
 def font(n,bold=True):return ImageFont.truetype(BOLD if bold else FONT,n)
 def text(d,xy,s,size=42,color=WHITE,maxw=800,anchor=None):
@@ -90,6 +109,9 @@ def paste(im,path,rect):
         p=ImageOps.contain(p.convert('RGBA'),(w,h),Image.Resampling.LANCZOS)
         im.paste(p,(x+(w-p.width)//2,y+(h-p.height)//2),p)
 def frame(a,s,i,media,base,original,caption):
+    if a.get('visual_style')=='player-cards-4k':
+        from player_cards import frame as player_frame
+        return player_frame(a,s,i,media,base,original,caption)
     if a.get('visual_style')=='studio-v2':
         from visuals import premium_frame
         return premium_frame(a,s,i,media,base,original,caption)
@@ -179,8 +201,9 @@ async def render(a,media,out,music,master):
             listing=t/f'frames{i}.txt';listing.write_text(''.join(f"file '{p}'\noption framerate 30\nduration {sec:.9f}\n" for p,sec in segments)+f"file '{segments[-1][0]}'\noption framerate 30\n")
             clip=t/f'clip{i}.mp4'
             # Subtle body motion; the top logos and footer remain stationary.
-            motion="fps=30,split=2[still][move];[move]crop=1080:1600:0:180,scale=1100:1630,crop=1080:1600:x='10+6*sin(t*0.45)':y='15+6*cos(t*0.35)'[body];[still][body]overlay=0:180:shortest=1,format=yuv420p"
-            run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-i',raw,'-vf',motion if a.get('visual_style')=='studio-v2' else 'fps=30,format=yuv420p','-af','apad','-t',s['seconds'],'-c:v','libx264','-preset','veryfast','-crf','21','-threads','4','-c:a','aac','-ar','48000','-ac','2',clip)
+            scale=2 if a.get('visual_style')=='player-cards-4k' else 1
+            motion=f"fps=30,split=2[still][move];[move]crop={1080*scale}:{1600*scale}:0:{180*scale},scale={1100*scale}:{1630*scale},crop={1080*scale}:{1600*scale}:x='{10*scale}+{6*scale}*sin(t*0.45)':y='{15*scale}+{6*scale}*cos(t*0.35)'[body];[still][body]overlay=0:{180*scale}:shortest=1,format=yuv420p"
+            run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-i',raw,'-vf',motion if a.get('visual_style') in ('studio-v2','player-cards-4k') else 'fps=30,format=yuv420p','-af','apad','-t',s['seconds'],'-c:v','libx264','-preset','veryfast','-crf','20','-threads','4','-c:a','aac','-ar','48000','-ac','2',clip)
             clips.append(clip);offset+=s['seconds']
         listing=t/'clips.txt';listing.write_text(''.join(f"file '{x}'\n" for x in clips));joined=t/'joined.mp4'
         run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-c','copy',joined)
@@ -188,7 +211,8 @@ async def render(a,media,out,music,master):
         mix=f'[1:a:0]atrim=duration={body},asetpts=PTS-STARTPTS,volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st={body-1}:d=1,adelay={1000*intro}:all=1[bed];[0:a:0][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[a]'
         run('ffmpeg','-v','error','-y','-i',joined,'-stream_loop','-1','-i',music,'-filter_complex',mix,'-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-ar','48000','-t','90','-movflags','+faststart',final)
     probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(final)]));v=next(x for x in probe['streams'] if x['codec_type']=='video')
-    if (v['width'],v['height'],int(v['nb_frames']),v['r_frame_rate'])!=(W,H,2700,'30/1') or abs(duration(final)-90)>=.1:raise RuntimeError('Final duration or frame contract failed')
+    expected=(2160,3840) if a.get('visual_style')=='player-cards-4k' else (W,H)
+    if (v['width'],v['height'],int(v['nb_frames']),v['r_frame_rate'])!=(*expected,2700,'30/1') or abs(duration(final)-90)>=.1:raise RuntimeError('Final duration or frame contract failed')
     (out/'captions.srt').write_text('\n'.join(captions))
     (out/'audit.json').write_text(json.dumps({'source':a,'voice':VOICE,'assets':media,'music_sha256':sha(music),'video_sha256':sha(final),'audio_mastering':{'target_lufs':-16,'true_peak_ceiling_db':-1.5},'publish_enabled':False},indent=2))
 def main():

@@ -12,7 +12,7 @@ from social_copy import create_social_copy
 
 def main():
     music,_=prepare()
-    subprocess.run([sys.executable,str(ROOT/'build_episode.py')],check=True)
+    subprocess.run([sys.executable,str(ROOT/'player_episode.py')],check=True)
     directory=ROOT/'data/episode'
     episode=json.loads((directory/'episode.json').read_text())
     validate(episode,(directory/'source.txt').read_text())
