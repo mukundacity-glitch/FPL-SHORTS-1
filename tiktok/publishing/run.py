@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
-from native import Buffer, Instagram, NY, CHANNELS, caption, load_package, require_fresh, slot_time
+from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, slot_time
 
 def now():
     return datetime.now(timezone.utc)
@@ -56,7 +56,9 @@ def stage(slot, root):
     def get_asset():
         nonlocal asset
         if asset is None:
-            asset=buffer.upload(video)
+            delivery=delivery_copy(video,video.parent / 'social_delivery.mp4')
+            asset=buffer.upload(delivery)
+            print('Validated delivery SHA256',digest(delivery))
         return asset
     for platform in CHANNELS:
         try:
