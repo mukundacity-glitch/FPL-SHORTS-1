@@ -1,0 +1,45 @@
+name: Day 2 transfer watch production
+on:
+  pull_request:
+    paths:
+      - 'tiktok/day2_video1/**'
+      - '.github/workflows/produce-day2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: day2-transfer-watch
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install existing approved renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Verify ranking and price data contracts
+        working-directory: tiktok/day2_video1
+        run: python -m unittest -v
+      - name: Produce current twelve-player transfer edition
+        working-directory: tiktok/day2_video1
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: day2-transfer-watch-${{ github.run_id }}
+          path: |
+            tiktok/day2_video1/output/FPL_VORTEX_Day2_Post1_4K.mp4
+            tiktok/day2_video1/output/*.json
+            tiktok/day2_video1/output/*.srt
+            tiktok/day2_video1/output/hook_*.png
+            tiktok/day2_video1/output/card_*_00.png
+          if-no-files-found: error
+          retention-days: 14
