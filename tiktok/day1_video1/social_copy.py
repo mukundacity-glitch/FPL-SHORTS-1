@@ -33,9 +33,11 @@ def create_social_copy(episode):
               'Model forecasts are estimates, not guarantees. '
               f'Data checked {checked:%b %d, %Y, %I:%M %p} Eastern.\n\n'+' '.join(tags))
     if len(body)>2200:raise ValueError('TikTok caption exceeds 2,200 characters')
+    fields=('name','code','team_code','position_id','price','ownership','eo','eo_label','season_stats',
+            'round_points','next_xpts','next_xmins','fixtures')
     content={'speech':[s['speech'] for s in episode['slides']],
              'cards':[s['cards'] for s in episode['slides']],
-             'players':{k:{v:p[v] for v in ('name','code','team_code')} for k,p in names.items()}}
+             'players':{k:{v:p[v] for v in fields if v in p} for k,p in names.items()}}
     return {'title':title,'text':body,'hashtags':tags,
             'content_sha256':hashlib.sha256(json.dumps(content,sort_keys=True).encode()).hexdigest(),
             'source_snapshot_at':episode['source_snapshot_at'],

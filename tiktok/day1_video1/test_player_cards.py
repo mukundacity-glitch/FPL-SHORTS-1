@@ -8,6 +8,7 @@ import test_build_episode
 from player_episode import build,select_basis
 from player_data import season_totals,sample_eo,enrich
 from player_cards import metrics
+from social_copy import create_social_copy
 from render import template,frame,ROOT,validate
 
 
@@ -75,6 +76,13 @@ class PlayerCardTests(unittest.TestCase):
         self.assertEqual(cohort['percent']['2'],100)
         self.assertEqual(cohort['percent']['15'],0)
         self.assertFalse(cohort['exact_global'])
+
+    def test_published_card_changes_are_part_of_content_identity(self):
+        baseline=create_social_copy(self.episode)['content_sha256']
+        for field in ('price','ownership','eo'):
+            changed=copy.deepcopy(self.episode);key=next(iter(changed['players']))
+            changed['players'][key][field]+=1
+            self.assertNotEqual(create_social_copy(changed)['content_sha256'],baseline)
 
 
 if __name__=='__main__':unittest.main()
