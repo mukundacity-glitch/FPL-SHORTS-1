@@ -1,0 +1,44 @@
+name: Instagram connection check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+    steps:
+      - name: Verify token and Instagram destination without posting
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          token = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
+          if not token:
+              raise SystemExit("META_PAGE_ACCESS_TOKEN is missing.")
+          base = "https://graph.facebook.com/v26.0/"
+          def get(path, fields):
+              req = urllib.request.Request(base + path + "?" + urllib.parse.urlencode({"fields": fields}), headers={"Authorization": "Bearer " + token})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  try:
+                      detail = json.load(error).get("error", {})
+                      code, subcode = detail.get("code"), detail.get("error_subcode")
+                  except Exception:
+                      code, subcode = None, None
+                  raise SystemExit(f"Meta request failed: HTTP {error.code}, API code {code}, subcode {subcode}") from None
+              except Exception:
+                  raise SystemExit("Meta connection failed; no credentials printed.") from None
+          page = get("me", "id,name")
+          if page.get("id") != "873850552477666":
+              raise SystemExit("Token does not identify the expected FPL Vortex Page.")
+          ig = get("17841405904548002", "id,username")
+          if ig.get("id") != "17841405904548002" or ig.get("username", "").lower() != "fplvortex":
+              raise SystemExit("Instagram destination mismatch.")
+          print("Verified FPL Vortex Page and @fplvortex.")
+          print("Read-only check passed. No content published.")
+          PY
