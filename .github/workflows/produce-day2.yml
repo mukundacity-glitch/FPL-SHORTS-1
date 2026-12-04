@@ -4,6 +4,11 @@ on:
     paths:
       - 'tiktok/day2_video1/**'
       - '.github/workflows/produce-day2.yml'
+  schedule:
+    # Sunday 04:15 Eastern preparation (09:15 UTC winter, 08:15 summer).
+    - cron: '15 8,9 * * 0'
+    # One-time Saturday December 5 launch, guarded by date below.
+    - cron: '15 9 5 12 *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +16,28 @@ concurrency:
   group: day2-transfer-watch
   cancel-in-progress: false
 jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      allowed: ${{ steps.clock.outputs.allowed }}
+    steps:
+      - id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+          TRIGGER: ${{ github.event.schedule }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          local=datetime.now(ZoneInfo('America/New_York'))
+          event=os.environ['EVENT']; trigger=os.environ['TRIGGER']
+          allowed=event!='schedule' or (local.hour==4 and 15<=local.minute<=45 and ((trigger=='15 8,9 * * 0' and local.weekday()==6) or (trigger=='15 9 5 12 *' and local.date().isoformat()=='2026-12-05')))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('allowed='+str(allowed).lower(),file=f)
+          PY
   render:
+    needs: route
+    if: needs.route.outputs.allowed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
