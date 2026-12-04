@@ -1,0 +1,4 @@
+-r ../day1_video1/requirements.txt
+numpy>=2,<3
+pandas>=2.2,<4
+matplotlib>=3.9,<4

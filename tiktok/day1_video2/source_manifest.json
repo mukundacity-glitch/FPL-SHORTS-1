@@ -1,0 +1,25 @@
+{
+  "url": "https://colab.research.google.com/drive/1s_K8Cvdck5JrpoljjgQnWOtBXq49n9kR",
+  "original_sha256": "6ae21078101f081442c536e9355e14ad391810e87de202c6ae62f498944930f3",
+  "extracted_symbols": [
+    "CATS_POSITION",
+    "HEADERS",
+    "_timeline_from_verified_goals",
+    "_validate_event_statistics",
+    "cumulative_player_bootstrap",
+    "defcon_team_data",
+    "fixture_has_ended",
+    "get_json",
+    "mix_fpl_position",
+    "period_metadata",
+    "reporting_period",
+    "season_start_year",
+    "teams_table"
+  ],
+  "changes": [
+    "AST extraction keeps original calculation and strict live-event validators.",
+    "Removed notebook installation, Drive mounting, rendering and autorun cells.",
+    "Game-state integration uses verified ESPN scoreboards when FotMob refuses access.",
+    "Never return a previous chart after a failed refresh."
+  ]
+}

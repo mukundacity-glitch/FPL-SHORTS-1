@@ -1,0 +1,45 @@
+name: Produce FPL three-report post
+on:
+  schedule:
+    - cron: '20 15 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tiktok/day1_video2/**'
+      - '.github/workflows/produce-post2.yml'
+permissions:
+  contents: read
+concurrency:
+  group: fpl-three-report-production
+  cancel-in-progress: false
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tiktok/day1_video2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            tiktok/day1_video1/requirements.txt
+            tiktok/day1_video2/requirements.txt
+      - name: Install render tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Verify fail-closed timeline gates
+        run: python -m unittest -v
+      - name: Produce current three-report video
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpl-post2-${{ github.run_id }}
+          path: tiktok/day1_video2/output/
+          if-no-files-found: error
+          retention-days: 14
