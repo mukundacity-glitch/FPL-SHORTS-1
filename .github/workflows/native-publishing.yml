@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: '15 9,10,15,16,20,21 * * *'
     - cron: '0 0,13,14,18,19,23 * * *'
+    - cron: '30 0,1 * * *'
   workflow_dispatch:
     inputs:
       action:
@@ -46,6 +47,12 @@ jobs:
           from datetime import datetime
           from zoneinfo import ZoneInfo
           t = datetime.now(ZoneInfo("America/New_York"))
+          if os.environ["TRIGGER"].startswith("30 "):
+              if t.hour == 20 and 30 <= t.minute <= 59:
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+                      print("slot=1",file=f)
+                      print("action=reconcile",file=f)
+              raise SystemExit(0)
           prep = os.environ["TRIGGER"].startswith("15 ")
           hours = (5,11,16) if prep else (9,14,19)
           if t.hour in hours and (15 <= t.minute < 45 if prep else t.minute <= 15):
@@ -57,7 +64,7 @@ jobs:
           PY
   preflight:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'check'
+    if: (github.event_name == 'workflow_dispatch' && inputs.action == 'check') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,16 +86,16 @@ jobs:
     env:
       SLOT: ${{ needs.route.outputs.slot }}
       ACTION: ${{ needs.route.outputs.action }}
-      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
-      META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
       MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - name: Check prerequisites before production
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: |
           test "$MEDIA_RIGHTS_VERIFIED" = true
           python -m pip install requests==2.32.5
@@ -111,10 +118,25 @@ jobs:
           if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
       - name: Submit only validated content
         if: env.ACTION == 'stage'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: python tiktok/publishing/run.py stage --slot "$SLOT" --root "tiktok/day1_video$SLOT/output"
       - name: Publish prepared Instagram container
         if: env.ACTION == 'instagram'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: python tiktok/publishing/run.py instagram --slot "$SLOT"
+      - name: Verify all nine daily publishing outcomes
+        if: env.ACTION == 'reconcile'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tiktok/publishing/run.py reconcile
       - uses: actions/upload-artifact@v4
         if: always() && env.ACTION == 'stage'
         with:
