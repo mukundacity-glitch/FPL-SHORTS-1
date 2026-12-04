@@ -20,12 +20,12 @@ Instagram times are proposed to match Facebook. GitHub cron is best effort; Inst
 - Keep `NATIVE_PUBLISHING_ENABLED` unset until the read-only preflight, fixture tests, live approved test, source freshness and duplicate reconciliation pass. No paid services or subscriptions are introduced here.
 - Confirm the independent archive is available on every scheduled run. Evening source must contain the required tackles-won metric, not a substitute. Existing blocked production remains blocked.
 - Reconcile pre-cutover published content before enabling, including old posts without semantic markers. New posts carry edition markers; the remote `publishing-state` branch records exclusive write-once intents and results. Never reset this branch.
-- Verify Buffer's 4K video acceptance and a directly downloadable upload source usable by Meta, including rights and platform delivery constraints.
+- The renderer retains the approved native 4K master. A separate 1080×1920 H.264/AAC delivery copy is generated to meet publishing API constraints, without altering the original master, graphics, voice or music. Verify Buffer's asset acceptance and anonymously downloadable source usability by Meta.
 - Confirm the Instagram cadence before enabling production.
 
 ## Safety
 
-A missed deadline, stale evidence, failed source validation, incorrect destination, missing secret, unresolved API intent or missing rights verification blocks publication. No synthetic values, no unrelated queue edits and no fallback to the mantra channel. A successful API acceptance is not proof of public publication. Platform sent-status reconciliation and end-to-end testing are still required before the project is considered production ready.
+A missed deadline, stale evidence, failed source validation, incorrect destination, missing secret, unresolved API intent or missing rights verification blocks publication. No synthetic values, no unrelated queue edits and no fallback to the mantra channel. A successful API acceptance is not proof of public publication. A nightly 20:30 Eastern GitHub reconciliation job checks the three Buffer slots per channel and Instagram media/permalinks. It fails on missing or unconfirmed results. End-to-end testing and verified recovery from unresolved submission intents are still required before production activation.
 
 Run the `GitHub native social publishing` workflow with action `check` for a read-only connection test. The PR test job checks scheduling, freshness, incomplete episodes, captions and duplicate guards without live posting.
 
