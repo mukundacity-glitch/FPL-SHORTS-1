@@ -178,7 +178,7 @@ def build(snapshot, live, model, receipt, now, run_id):
                'source_run_id': run_id, 'archived': False, 'publish_enabled': False,
                'gameweek': gw, 'next_gameweek': nxt, 'season': model['season'],
                'heading': 'GAMEWEEK REVIEW', 'players': players, 'slides': slides, 'visual_style': 'studio-v2',
-               'model_receipt': receipt, 'model_calibration': model['calibration'],
+               'model_receipt': receipt, 'model_calibration': model['calibration'], 'model_computed_at': model['computedAt'],
                'data_label': f'GW{gw} CONFIRMED | GW{nxt} OUTLOOK',
                'bootstrap_names': {'elements': [official[pid] for pid in selected], 'teams': b['teams']}}
     return episode, '\n'.join(json.dumps(f, sort_keys=True) for f in facts)

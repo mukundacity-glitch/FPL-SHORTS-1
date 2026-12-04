@@ -1,0 +1,13 @@
+{
+  "channel": "fpl_vortex",
+  "buffer_organization_id": "6b10c7324e7d59d54ca59304",
+  "buffer_channel_id": "6b10cff88541f09ecb280824",
+  "timezone": "America/New_York",
+  "start_date": "2026-12-04",
+  "daily_time": "07:00",
+  "scheduling_type": "automatic",
+  "music": "existing embedded instrumental; no TikTok catalog selection",
+  "publisher": "ChatGPT scheduled preparation through connected Buffer tools",
+  "preparation_time": "06:00",
+  "allow_duplicate_content": false
+}

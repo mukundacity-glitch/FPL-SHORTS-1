@@ -34,4 +34,10 @@ For a local refresh:
 
 The official snapshot supplies results, identities, fixture and availability inputs. `build_episode.py` separately retrieves the owner's prospective Vortex forecasts and produces an evidence file and episode. Consumers must check snapshot age before using an older artifact. The renderer also supports explicit `--episode` and `--evidence` inputs for controlled rerenders.
 
-Queue management, publishing and personalized manager-squad analysis are outside this production workflow. It creates a video artifact and does not publish it.
+## Daily TikTok publishing
+
+`social_copy.py` derives a searchable title, description, player/metric summaries and five relevant hashtags from the episode. `produce.py` includes this as `social.json` in each artifact, including a semantic content hash for duplicate detection. It discloses synthetic narration through TikTok's AI-generated setting. Copy never labels historical returns as a completed current gameweek or forecasts as guaranteed returns.
+
+The approved publishing target is `@fpl_vortex` on Buffer, daily at 07:00 America/New_York starting December 4, 2026. `sources/publishing_schedule.json` records this user configuration. A ChatGPT scheduled preparation task runs at 06:00 Eastern, retrieves a successful fresh video artifact, uploads its finished media and schedules or refreshes that day's single 07:00 Buffer post with the generated copy. The first post is Buffer ID `6b123407714919c4a863ca35`. The preparation task must replace its media with a fresher verified render before publication if necessary; stale forecasts must not be carried into the publishing slot. Existing unrelated queue items and other channels are not changed.
+
+GitHub generates the artifact; the connected Buffer tools handle publishing. No Buffer credentials are stored here, and GitHub itself does not possess the connector session. TikTok's music library is unavailable through Buffer automatic publishing, so the existing embedded instrumental remains the soundtrack. Selecting TikTok catalog music would require a manual notification flow and is not configured.

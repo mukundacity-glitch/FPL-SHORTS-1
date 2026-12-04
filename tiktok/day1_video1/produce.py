@@ -7,6 +7,7 @@ from pathlib import Path
 
 from prepare_assets import prepare
 from render import ROOT, validate, assets, render
+from social_copy import create_social_copy
 
 
 def main():
@@ -20,6 +21,7 @@ def main():
     asyncio.run(render(episode,media,out,music,ROOT/'assets/master.png'))
     (out/'episode.json').write_text(json.dumps(episode,ensure_ascii=False,indent=2))
     (out/'narration.txt').write_text('\n\n'.join(s['speech'] for s in episode['slides']))
+    (out/'social.json').write_text(json.dumps(create_social_copy(episode),ensure_ascii=False,indent=2))
     print(f'VIDEO_OUTPUT={out/"day1_video1.mp4"}')
 
 
