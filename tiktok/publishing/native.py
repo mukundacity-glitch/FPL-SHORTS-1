@@ -98,6 +98,19 @@ def caption(social, platform, slot, key):
         raise ValueError("Caption exceeds contract or lacks hashtags")
     return result
 
+def delivery_copy(master, target):
+    """Keep the verified native 4K master; transcode only the delivery copy."""
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i",str(master),
+                    "-map","0:v:0","-map","0:a:0","-vf","scale=1080:1920:flags=lanczos",
+                    "-c:v","libx264","-preset","fast","-crf","19","-maxrate","8M","-bufsize","16M",
+                    "-pix_fmt","yuv420p","-r","30","-c:a","aac","-b:a","192k","-ar","48000",
+                    "-movflags","+faststart",str(target)],check=True)
+    data=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(target)]))
+    v=next(s for s in data["streams"] if s["codec_type"]=="video")
+    if (v["width"],v["height"],v["codec_name"],v["r_frame_rate"])!=(1080,1920,"h264","30/1") or not any(s["codec_type"]=="audio" for s in data["streams"]):
+        raise ValueError("Delivery video contract mismatch")
+    return target
+
 class Buffer:
     def __init__(self, key, session=None):
         if not key:
