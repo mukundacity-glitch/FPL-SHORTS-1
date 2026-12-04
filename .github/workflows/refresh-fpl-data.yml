@@ -1,0 +1,43 @@
+name: Refresh official FPL data
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tiktok/day1_video1/refresh_data.py'
+      - 'tiktok/day1_video1/requirements.txt'
+      - '.github/workflows/refresh-fpl-data.yml'
+permissions:
+  contents: read
+concurrency:
+  group: official-fpl-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tiktok/day1_video1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tiktok/day1_video1/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v test_refresh_data
+      - name: Fetch and validate current official data
+        run: python refresh_data.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-fpl-${{ github.run_id }}
+          path: tiktok/day1_video1/data/official-fpl.json
+          if-no-files-found: error
+          retention-days: 3
+      - name: Record refresh scope
+        run: |
+          echo 'Official FPL data refreshed and validated. This snapshot contains no Vortex forecasts and does not generate or publish a video.' >> "$GITHUB_STEP_SUMMARY"

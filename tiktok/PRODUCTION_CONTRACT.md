@@ -8,4 +8,4 @@ Analysis must come from the owner's Day 1, Day 2, Day 3 and WC-FH data and verif
 
 The production notebook's Ryan settings are recorded in voice_profile.json. No voice substitute. Original WC-FH music, 8% body mix.
 
-Release status: specification only. The existing local Day 1 release still needs to be transferred, including the exact approved portrait master, speech normalization, renderer, tests and CI. Full render QA and deployment remain blocked until the original music and fresh source evidence are available. This commit does not enable Buffer or modify any other publishing workflow.
+Release status: renderer, speech normalization, tests, CI and the exact approved portrait master have been transferred. Automatic code checks and a separate six-hour official FPL data refresh are configured. The public API snapshot is not a Vortex report or episode and is not connected to video creation. Full render QA and publishing remain blocked until original music, fresh verified episode evidence and the publishing integration are available. No Buffer posting workflow is enabled.

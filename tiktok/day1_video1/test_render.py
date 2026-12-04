@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import requests
+from PIL import Image
 import render
 from tts_narration import prepare_tts
 
@@ -31,4 +32,30 @@ class Contract(unittest.TestCase):
     def test_missing_template(self):
         with TemporaryDirectory() as tmp:
             with self.assertRaises(RuntimeError):render.template("GAMEWEEK REVIEW",Path(tmp)/"master.png")
+    def test_restored_master_hash_and_branding(self):
+        master=render.ROOT/'assets/master.png'
+        self.assertEqual(render.sha(master),render.MASTER_SHA)
+        base,original=render.template('GAMEWEEK REVIEW',master)
+        for box in [(0,0,400,170),(804,0,1080,170),(0,1780,1080,1920)]:
+            self.assertEqual(base.crop(box).tobytes(),original.crop(box).tobytes())
+    def test_changed_master_rejected(self):
+        with TemporaryDirectory() as tmp:
+            master=Path(tmp)/'master.png'
+            master.write_bytes((render.ROOT/'assets/master.png').read_bytes()+b'changed')
+            with self.assertRaises(RuntimeError):render.template('GAMEWEEK REVIEW',master)
+    def test_card_layouts_preserve_branding(self):
+        base,original=render.template('GAMEWEEK REVIEW',render.ROOT/'assets/master.png')
+        self.episode['gameweek']=1
+        with TemporaryDirectory() as tmp:
+            # Offline layout fixture only; production still requires official image receipts.
+            image=Path(tmp)/'fixture.png'
+            Image.new('RGBA',(100,100),(100,100,100,255)).save(image)
+            media={'1':{'photo':str(image),'crest':str(image)}}
+            for count in (1,2):
+                with self.subTest(cards=count):
+                    scene={'title':'LAYOUT CHECK','cards':[{'id':1,'metric':'10','label':'TEST POINTS'} for _ in range(count)]}
+                    result=render.frame(self.episode,scene,0,media,base,original,'Layout test')
+                    self.assertEqual(result.size,(1080,1920))
+                    for box in [(0,0,400,170),(804,0,1080,170),(0,1780,1080,1920)]:
+                        self.assertEqual(result.crop(box).tobytes(),original.crop(box).tobytes())
 if __name__=="__main__":unittest.main()

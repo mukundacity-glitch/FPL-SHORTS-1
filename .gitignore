@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+tiktok/day1_video1/output/
+tiktok/day1_video1/assets/media/
+tiktok/day1_video1/assets/Background_music.mp3
+tiktok/day1_video1/sources/episode.json
+tiktok/day1_video1/sources/source.txt
+tiktok/day1_video1/data/
