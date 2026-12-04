@@ -18,3 +18,7 @@ Exactly three chapters: DefCon leaders, xG leaders, and one eligible forecast wa
 The next deadline and immediately preceding complete gameweek are resolved at runtime. Older gameweeks are never silently substituted. Provisional data stays labeled provisional. Official player images and club logos are mandatory. Ownership and observed top-50 sample EO are separate. Native 2160×3840, 30 fps; the encoded file must be <=70 seconds. The approved instrumental and protected header/footer pixels from Post 1 are reused.
 
 The video is held if any source, identity, timeline, player image, audio duration, or branding check fails. Forecasts must remain fresh at the intended publication time, not merely at rendering time. The publishing automation must refresh or replace the pending 13:00 post when needed, and must preserve the 07:00 post and unrelated queue entries.
+
+## Owned archive integration — December 4
+
+The source is now MY-FPL-DATA's complete stored archive. Current coverage: 129 FPL-Core-Insights goal-shot timelines and one ESPN supplemental timeline (Spurs–Fulham), all reconciled to official FPL fixture identities and scores. FotMob denied access for the gap. All 130 timelines, GW1–13 official live statistics, sampled EO and GW14 Vortex forecasts are copied into one checksummed archive. The existing Colab math and this builder passed with all network calls blocked. Provider access occurs only at ingestion; historical source attribution is preserved.

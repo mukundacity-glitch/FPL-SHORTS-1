@@ -19,7 +19,8 @@ def package(episode,verification,now=None):
           f'Game-state watch: {names(episode["slides"][2])}. Highest eligible Vortex xPTS player at each of the five clubs spending most time ahead. Team context does not measure individual impact.\n\n'
           f'All {episode["timeline_count"]} match timelines verified against official scores. Regulation 90 minutes; stoppage excluded. Time ahead is not win probability. '
           'Player hero cards show price, ownership, sampled EO, xPTS, xMins and season stats. EO is an observed top-50 Overall sample, not global EO. '
-          'xG/actions use current-club attribution. Check availability and starting roles. Forecasts are estimates.\n\n'
+          'xG/actions use current-club attribution. Check availability and starting roles. Forecasts are estimates.\n'
+          'Data: MY-FPL-DATA archive, official FPL and FPL-Core-Insights; verified provider supplements where needed.\n\n'
           f'#FPL #FantasyPremierLeague #GW{nxt} #FPLTips #FPLVortex')
     if len(text)>2200:raise ValueError('Caption exceeds TikTok limit')
     content={'gameweek':gw,'next':nxt,'slides':episode['slides'],'players':episode['players']}
