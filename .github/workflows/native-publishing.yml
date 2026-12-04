@@ -1,0 +1,124 @@
+name: GitHub native social publishing
+on:
+  pull_request:
+    paths:
+      - 'tiktok/publishing/**'
+      - '.github/workflows/native-publishing.yml'
+  schedule:
+    - cron: '15 9,10,15,16,20,21 * * *'
+    - cron: '0 0,13,14,18,19,23 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Read-only check or test (never bypass gates)'
+        type: choice
+        options: [check, test]
+        default: check
+permissions:
+  contents: read
+concurrency:
+  group: native-social-publishing
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5
+      - run: python -m unittest discover -s tiktok/publishing -v
+  route:
+    needs: test
+    if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      slot: ${{ steps.route.outputs.slot }}
+      action: ${{ steps.route.outputs.action }}
+    steps:
+      - id: route
+        env:
+          TRIGGER: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t = datetime.now(ZoneInfo("America/New_York"))
+          prep = os.environ["TRIGGER"].startswith("15 ")
+          hours = (5,11,16) if prep else (9,14,19)
+          if t.hour in hours and (15 <= t.minute < 45 if prep else t.minute <= 15):
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+                  print("slot="+str(hours.index(t.hour)+1),file=f)
+                  print("action="+("stage" if prep else "instagram"),file=f)
+          else:
+              print("Outside local execution window; no posts submitted.")
+          PY
+  preflight:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'check'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5
+      - env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: python tiktok/publishing/run.py check
+  live:
+    needs: route
+    if: needs.route.outputs.slot != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: write
+    env:
+      SLOT: ${{ needs.route.outputs.slot }}
+      ACTION: ${{ needs.route.outputs.action }}
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+      META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+      MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check prerequisites before production
+        run: |
+          test "$MEDIA_RIGHTS_VERIFIED" = true
+          python -m pip install requests==2.32.5
+          python tiktok/publishing/run.py check
+      - name: Render selected approved video
+        if: env.ACTION == 'stage'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          cd "tiktok/day1_video$SLOT"
+          python -m pip install -r requirements.txt
+          python -m unittest -v
+          if [[ "$SLOT" != 1 ]]; then
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 'https://raw.githubusercontent.com/mukundacity-glitch/MY-FPL-DATA/main/independent_data/archive/latest.json.gz' -o sources/owned_archive.json.gz.tmp
+            gzip -t sources/owned_archive.json.gz.tmp
+            mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
+          fi
+          python -u produce.py
+          if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
+      - name: Submit only validated content
+        if: env.ACTION == 'stage'
+        run: python tiktok/publishing/run.py stage --slot "$SLOT" --root "tiktok/day1_video$SLOT/output"
+      - name: Publish prepared Instagram container
+        if: env.ACTION == 'instagram'
+        run: python tiktok/publishing/run.py instagram --slot "$SLOT"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.ACTION == 'stage'
+        with:
+          name: native-slot-${{ needs.route.outputs.slot }}-${{ github.run_id }}
+          path: tiktok/day1_video${{ needs.route.outputs.slot }}/output/
+          if-no-files-found: warn
+          retention-days: 7
