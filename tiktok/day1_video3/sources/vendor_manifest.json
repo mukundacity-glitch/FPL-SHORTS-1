@@ -1,0 +1,9 @@
+{
+  "repository": "mukundacity-glitch/Telegram-Bot",
+  "commit": "f86b344f47c76ec354a89c2021eaefb4bdb2e282",
+  "files": {
+    "scouting_rotation.py": "59c217d01134fb08f271386f1514b4437a119e38e389b7398461ab5d880583a9",
+    "weekly_analysis.py": "e1362ab2f8a312f58019df525612037535cd11e0bb6fd4c158371c19413ad0da"
+  },
+  "usage": "Unmodified source files; selected pure calculation definitions compiled by adapter. Layout, ingestion receipts and narration are separate."
+}

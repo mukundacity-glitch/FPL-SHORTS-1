@@ -1,0 +1,41 @@
+name: Produce FPL evening scouting
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tiktok/day1_video3/**'
+      - '.github/workflows/produce-post3.yml'
+permissions:
+  contents: read
+concurrency:
+  group: fpl-evening-scouting-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tiktok/day1_video3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Verify source calculations and blocking gates
+        run: python -m unittest -v
+      - name: Produce verified current four-report video
+        if: github.event_name == 'workflow_dispatch'
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: fpl-post3-${{ github.run_id }}
+          path: tiktok/day1_video3/output/
+          if-no-files-found: error
+          retention-days: 14

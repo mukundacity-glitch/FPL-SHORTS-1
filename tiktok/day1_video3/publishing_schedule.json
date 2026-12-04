@@ -1,0 +1,14 @@
+{
+  "channel": "fpl_vortex",
+  "buffer_organization_id": "6b10c7324e7d59d54ca59304",
+  "buffer_channel_id": "6b10cff88541f09ecb280824",
+  "timezone": "America/New_York",
+  "start_date": "2026-12-04",
+  "daily_time": "18:00",
+  "preparation_time": "17:00",
+  "scheduling_type": "automatic",
+  "allow_duplicate_content": false,
+  "late_policy": "block; never silently post late",
+  "missing_data_policy": "block; never substitute an older gameweek or invent missing metrics",
+  "music": "pinned existing embedded instrumental"
+}
