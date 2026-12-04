@@ -64,6 +64,8 @@ def stage(slot, root):
         try:
             existing=buffer.existing(platform,due[platform],key)
             if existing:
+                if "Edition: "+key[:24] not in (existing.get("text") or ""):
+                    raise ValueError("Occupied slot with different or legacy content; preserve and reconcile")
                 if existing["status"] not in ("sent","scheduled","buffer","sending"):
                     raise ValueError("Existing post needs reconciliation")
                 print(platform, "existing slot or edition preserved", existing["id"])
@@ -124,6 +126,35 @@ def publish_instagram(slot):
     state.write(prefix+"-instagram-result",{"id":p["id"],"edition":receipt["edition"]})
     print("Instagram publish accepted",p["id"])
 
+def reconcile():
+    instant=now()
+    day=instant.astimezone(NY).date()
+    state=State()
+    b=Buffer(os.environ.get("BUFFER_API_KEY"))
+    ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+    ig.verify()
+    failures=[]
+    for slot in (1,2,3):
+        prefix=f"{day}-slot{slot}"
+        for platform in CHANNELS:
+            due=slot_time(day,platform,slot)
+            rows=list(b.posts(CHANNELS[platform],due-timedelta(seconds=1),due+timedelta(seconds=1)))
+            receipt=state.read(prefix+"-"+platform+"-result")
+            if len(rows)!=1 or rows[0]["status"]!="sent" or not rows[0].get("sentAt"):
+                failures.append(f"{platform} slot {slot}: missing, duplicate or not sent")
+            elif receipt and rows[0]["id"]!=receipt["id"]:
+                failures.append(f"{platform} slot {slot}: unexpected post identity")
+            else:
+                print(platform,slot,"confirmed sent",rows[0]["id"])
+        receipt=state.read(prefix+"-instagram-container")
+        found=ig.find(receipt["edition"]) if receipt else None
+        if not found or not found.get("permalink"):
+            failures.append(f"instagram slot {slot}: no verified published media")
+        else:
+            print("instagram",slot,"verified media",found["id"])
+    if failures:
+        raise RuntimeError("; ".join(failures))
+
 def verify_connections():
     b=Buffer(os.environ.get("BUFFER_API_KEY"))
     result=b.gql("query { account { organizations { id } } }")
@@ -137,12 +168,14 @@ def verify_connections():
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("command",choices=["stage","instagram","check"])
+    p.add_argument("command",choices=["stage","instagram","check","reconcile"])
     p.add_argument("--slot",type=int,choices=[1,2,3])
     p.add_argument("--root",type=Path)
     a=p.parse_args()
     if a.command=="check":
         verify_connections()
+    elif a.command=="reconcile":
+        reconcile()
     elif a.command=="stage":
         stage(a.slot,a.root)
     else:
