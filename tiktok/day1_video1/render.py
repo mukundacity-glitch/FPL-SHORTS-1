@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Independent FPL Vortex portrait review; render-only, never publishes."""
-import argparse, asyncio, hashlib, json, subprocess, tempfile
+import argparse, asyncio, hashlib, json, subprocess, tempfile, os
 from pathlib import Path
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -74,7 +74,12 @@ def wrap(d,s,maxw,size):
     return lines
 def template(heading,master):
     if not master.is_file() or sha(master)!=MASTER_SHA:raise RuntimeError('Exact approved portrait master missing or changed')
-    orig=Image.open(master).convert('RGB').resize((W,H),Image.Resampling.LANCZOS);im=orig.copy();d=ImageDraw.Draw(im)
+    orig=Image.open(master).convert('RGB').resize((W,H),Image.Resampling.LANCZOS);im=orig.copy()
+    background=ROOT/'assets/studio_background.png'
+    if background.is_file():
+        im=Image.open(background).convert('RGB').resize((W,H),Image.Resampling.LANCZOS)
+        for box in [(0,0,W,182),(0,1780,W,H)]:im.paste(orig.crop(box),(box[0],box[1]))
+    d=ImageDraw.Draw(im)
     d.rectangle((408,18,796,154),fill='#09090f');parts=heading.split(' ',1)
     for i,p in enumerate(parts):text(d,(602,40+i*55),p,45,WHITE if i==0 else GOLD,365,'mt')
     d.line((425,22,780,22),fill=GOLD,width=2);d.line((425,146,780,146),fill=GOLD,width=2)
@@ -85,6 +90,9 @@ def paste(im,path,rect):
         p=ImageOps.contain(p.convert('RGBA'),(w,h),Image.Resampling.LANCZOS)
         im.paste(p,(x+(w-p.width)//2,y+(h-p.height)//2),p)
 def frame(a,s,i,media,base,original,caption):
+    if a.get('visual_style')=='studio-v2':
+        from visuals import premium_frame
+        return premium_frame(a,s,i,media,base,original,caption)
     im=base.copy();d=ImageDraw.Draw(im)
     d.rounded_rectangle((58,228,894,1400),radius=34,fill='#07162c',outline='#397f9d',width=3)
     text(d,(94,253),f'GW{a["gameweek"]}  •  '+('ARCHIVED REVIEW' if a.get('archived') else 'REPO VERIFIED'),29,CYAN,780)
@@ -117,15 +125,19 @@ def frame(a,s,i,media,base,original,caption):
     return im
 def run(*args):subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
 def duration(path):return float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',str(path)]))
-async def synth(s,path):
+async def synth(s,path,bootstrap=None):
     import edge_tts
-    profile=VOICE[s['profile']];report=prepare_tts(s['speech'])
+    import edge_tts.communicate as transport
+    # Add the deployment's trusted CA without disabling certificate verification.
+    if os.environ.get('SSL_CERT_FILE'):
+        transport._SSL_CTX.load_verify_locations(cafile=os.environ['SSL_CERT_FILE'])
+    profile=VOICE[s['profile']];report=prepare_tts(s['speech'],bootstrap)
     if not report['validation_passed']:raise ValueError(report['unresolved_tokens'])
     for attempt in range(VOICE['tts_max_attempts']):
         words=[]
         try:
             with path.open('wb') as out:
-                comm=edge_tts.Communicate(report['tts_cleaned_narration'],VOICE['voice'],**profile,boundary='WordBoundary',connect_timeout=10,receive_timeout=30)
+                comm=edge_tts.Communicate(report['tts_cleaned_narration'],VOICE['voice'],**profile,boundary='WordBoundary',proxy=os.environ.get('HTTPS_PROXY'),connect_timeout=10,receive_timeout=30)
                 async for chunk in comm.stream():
                     if chunk['type']=='audio':out.write(chunk['data'])
                     elif chunk['type']=='WordBoundary':words.append((chunk['offset']/1e7,chunk['duration']/1e7,chunk['text']))
@@ -139,10 +151,20 @@ def stamp(t):
     m=round(t*1000);return f'{m//3600000:02}:{m//60000%60:02}:{m//1000%60:02},{m%1000:03}'
 async def render(a,media,out,music,master):
     out.mkdir(parents=True,exist_ok=True);base,original=template(a['heading'],master);captions=[];offset=0;clips=[]
+    audio_dir=out/'narration';audio_dir.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         t=Path(tmp)
         for i,s in enumerate(a['slides']):
-            raw=t/f'voice{i}.mp3';words=await synth(s,raw);actual=duration(raw)
+            digest=hashlib.sha256(json.dumps([s['speech'],VOICE,s['profile'],a.get('bootstrap_names')],sort_keys=True).encode()).hexdigest()
+            raw=audio_dir/f'{digest}.mp3';timings=raw.with_suffix('.json')
+            if raw.is_file() and timings.is_file():
+                cached=json.loads(timings.read_text())
+                if cached['sha256']!=sha(raw):raise ValueError('Cached Ryan audio changed')
+                words=cached['words']
+            else:
+                words=await synth(s,raw,a.get('bootstrap_names'))
+                timings.write_text(json.dumps({'sha256':sha(raw),'words':words}))
+            actual=duration(raw)
             if actual>s['seconds']-.1:raise RuntimeError(f'Slide {i+1} narration too long at exact Ryan profile; shorten script, never change tempo')
             if any(words[j][0]>words[j+1][0] for j in range(len(words)-1)):raise ValueError('Nonmonotonic timing')
             groups=[words[j:j+4] for j in range(0,len(words),4)];segments=[];cursor=0
@@ -156,17 +178,19 @@ async def render(a,media,out,music,master):
             frame(a,s,i,media,base,original,s['caption']).save(out/f'slide_{i+1:02d}.png')
             listing=t/f'frames{i}.txt';listing.write_text(''.join(f"file '{p}'\noption framerate 30\nduration {sec:.9f}\n" for p,sec in segments)+f"file '{segments[-1][0]}'\noption framerate 30\n")
             clip=t/f'clip{i}.mp4'
-            run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-i',raw,'-vf','fps=30,format=yuv420p','-af','apad','-t',s['seconds'],'-c:v','libx264','-preset','veryfast','-crf','21','-threads','4','-c:a','aac','-ar','48000','-ac','2',clip)
+            # Subtle body motion; the top logos and footer remain stationary.
+            motion="fps=30,split=2[still][move];[move]crop=1080:1600:0:180,scale=1100:1630,crop=1080:1600:x='10+6*sin(t*0.45)':y='15+6*cos(t*0.35)'[body];[still][body]overlay=0:180:shortest=1,format=yuv420p"
+            run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-i',raw,'-vf',motion if a.get('visual_style')=='studio-v2' else 'fps=30,format=yuv420p','-af','apad','-t',s['seconds'],'-c:v','libx264','-preset','veryfast','-crf','21','-threads','4','-c:a','aac','-ar','48000','-ac','2',clip)
             clips.append(clip);offset+=s['seconds']
         listing=t/'clips.txt';listing.write_text(''.join(f"file '{x}'\n" for x in clips));joined=t/'joined.mp4'
         run('ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',listing,'-c','copy',joined)
         final=out/'day1_video1.mp4';intro=a['slides'][0]['seconds'];body=90-intro-a['slides'][-1]['seconds']
-        mix=f'[1:a:0]atrim=duration={body},asetpts=PTS-STARTPTS,volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st={body-1}:d=1,adelay={1000*intro}:all=1[bed];[0:a:0][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]'
-        run('ffmpeg','-v','error','-y','-i',joined,'-stream_loop','-1','-i',music,'-filter_complex',mix,'-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-t','90','-movflags','+faststart',final)
+        mix=f'[1:a:0]atrim=duration={body},asetpts=PTS-STARTPTS,volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st={body-1}:d=1,adelay={1000*intro}:all=1[bed];[0:a:0][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[a]'
+        run('ffmpeg','-v','error','-y','-i',joined,'-stream_loop','-1','-i',music,'-filter_complex',mix,'-map','0:v','-map','[a]','-c:v','copy','-c:a','aac','-ar','48000','-t','90','-movflags','+faststart',final)
     probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(final)]));v=next(x for x in probe['streams'] if x['codec_type']=='video')
     if (v['width'],v['height'],int(v['nb_frames']),v['r_frame_rate'])!=(W,H,2700,'30/1') or abs(duration(final)-90)>=.1:raise RuntimeError('Final duration or frame contract failed')
     (out/'captions.srt').write_text('\n'.join(captions))
-    (out/'audit.json').write_text(json.dumps({'source':a,'voice':VOICE,'assets':media,'music_sha256':sha(music),'video_sha256':sha(final),'publish_enabled':False},indent=2))
+    (out/'audit.json').write_text(json.dumps({'source':a,'voice':VOICE,'assets':media,'music_sha256':sha(music),'video_sha256':sha(final),'audio_mastering':{'target_lufs':-16,'true_peak_ceiling_db':-1.5},'publish_enabled':False},indent=2))
 def main():
     p=argparse.ArgumentParser();p.add_argument('--episode',type=Path,required=True);p.add_argument('--evidence',type=Path,required=True);p.add_argument('--master',type=Path,default=ROOT/'assets/master.png');p.add_argument('--media',type=Path,default=ROOT/'assets/media');p.add_argument('--out',type=Path,default=ROOT/'output');p.add_argument('--music',type=Path);p.add_argument('--validate-only',action='store_true');p.add_argument('--storyboard-only',action='store_true')
     x=p.parse_args();a=json.loads(x.episode.read_text());validate(a,x.evidence.read_text());print('Source, identity and duration contract passed')

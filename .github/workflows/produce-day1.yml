@@ -1,0 +1,47 @@
+name: Produce Day 1 Video 1
+on:
+  workflow_run:
+    workflows: ['Refresh official FPL data']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: day1-portrait-production
+  cancel-in-progress: false
+jobs:
+  produce:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tiktok/day1_video1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tiktok/day1_video1/requirements.txt
+      - name: Install production tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Test source and branding gates
+        run: python -m unittest -v
+      - name: Build the current episode and render
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: day1-video1-${{ github.run_id }}
+          path: tiktok/day1_video1/output/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record result
+        run: |
+          echo 'Day 1 video rendered from fresh official results and the next Vortex forecast, with mandatory photos and crests. Artifact only; no TikTok post submitted.' >> "$GITHUB_STEP_SUMMARY"

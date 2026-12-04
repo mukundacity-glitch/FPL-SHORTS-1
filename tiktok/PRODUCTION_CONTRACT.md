@@ -4,8 +4,8 @@ Day 1 / Video 1: Gameweek review, eight scenes, exactly 90 seconds, 1080×1920 a
 
 Official player photographs and matching club crests are required. Missing media must stop rendering, never be replaced with synthetic faces or shirts.
 
-Analysis must come from the owner's Day 1, Day 2, Day 3 and WC-FH data and verified model reports, not from existing landscape MP4s. Archive reviews are never published as current news. Keep private report data and credentials out of this public repository.
+Analysis uses confirmed official gameweek results and the owner's matching prospective Vortex forecast archive. The first connected episode is a public gameweek briefing, not personalized manager-squad analysis. Archive reviews are never published as current news. Keep private report data and credentials out of this public repository.
 
-The production notebook's Ryan settings are recorded in voice_profile.json. No voice substitute. Original WC-FH music, 8% body mix.
+The production notebook's Ryan settings are recorded in voice_profile.json. No voice substitute. The existing saved FPL instrumental is pinned in production_assets.json and reused at an 8% body mix; no vocals or newly generated substitute soundtrack.
 
-Release status: renderer, speech normalization, tests, CI and the exact approved portrait master have been transferred. Automatic code checks and a separate six-hour official FPL data refresh are configured. The public API snapshot is not a Vortex report or episode and is not connected to video creation. Full render QA and publishing remain blocked until original music, fresh verified episode evidence and the publishing integration are available. No Buffer posting workflow is enabled.
+Connected production: the six-hour official refresh triggers `produce-day1.yml`. The episode builder derives the latest confirmed review and next deadline from source data, retrieves the matching fresh model archive, requires official player photos and club crests, and produces eight slides and exactly 90 seconds. The original reusable background is saved, accents rotate by gameweek, and original branding is retained. Missing or stale sources stop the run. No Buffer posting workflow is enabled.

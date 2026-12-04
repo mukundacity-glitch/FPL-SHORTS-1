@@ -1,0 +1,15 @@
+{
+  "music": {
+    "asset_id": "96682794-38b9-43e9-922b-56c5df29d38e",
+    "url": "https://cdn.creativeclaw.co/u/49ca4ab6/audio/dbede1ba-5065-4916-9e0b-31afb0ca4cf5.mp3",
+    "sha256": "b6f9077c66637ba7d35caa0f454bef4916a0f21203e9885f078f50986d7abb43",
+    "instrumental_only": true,
+    "origin": "Previously generated FPL sports broadcast bed, music/lyria-3.5, 2026-11-29"
+  },
+  "background": {
+    "path": "assets/studio_background.png",
+    "sha256": "b11ef6962c835fb7fb891e8fa323e2d5d6012a2bba605a5bb4c03fbc88d4b211",
+    "origin": "Original procedural broadcast stadium geometry in visuals.py"
+  },
+  "branding_master_sha256": "b0114ade46fcff93564b371439a6e9b358e2839bcc21a348a5dde2e1ef3b0c34"
+}

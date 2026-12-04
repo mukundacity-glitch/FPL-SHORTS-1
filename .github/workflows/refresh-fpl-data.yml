@@ -6,8 +6,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tiktok/day1_video1/refresh_data.py'
-      - 'tiktok/day1_video1/requirements.txt'
+      - 'tiktok/day1_video1/**'
       - '.github/workflows/refresh-fpl-data.yml'
 permissions:
   contents: read

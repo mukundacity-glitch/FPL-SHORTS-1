@@ -58,4 +58,16 @@ class Contract(unittest.TestCase):
                     self.assertEqual(result.size,(1080,1920))
                     for box in [(0,0,400,170),(804,0,1080,170),(0,1780,1080,1920)]:
                         self.assertEqual(result.crop(box).tobytes(),original.crop(box).tobytes())
+    def test_studio_layout_preserves_locked_branding(self):
+        self.episode.update(gameweek=1,visual_style='studio-v2',data_label='TEST DATA ONLY')
+        base,original=render.template('GAMEWEEK REVIEW',render.ROOT/'assets/master.png')
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'fixture.png'
+            Image.new('RGBA',(100,100),(100,100,100,255)).save(path)
+            media={'1':{'photo':str(path),'crest':str(path)}}
+            for count in (1,2):
+                scene={'title':'STUDIO LAYOUT','cards':[{'id':1,'metric':'10','label':'TEST POINTS'} for _ in range(count)]}
+                result=render.frame(self.episode,scene,0,media,base,original,'Testing captions')
+                for box in [(0,0,400,170),(804,0,1080,170),(0,1780,1080,1920)]:
+                    self.assertEqual(result.crop(box).tobytes(),original.crop(box).tobytes())
 if __name__=="__main__":unittest.main()
