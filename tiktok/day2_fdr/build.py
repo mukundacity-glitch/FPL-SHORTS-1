@@ -12,7 +12,7 @@ import requests
 
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(1,str(ROOT.parent/'day1_video1'))
-from build_episode import fetch_model, fresh
+from build_episode import fetch_model, fresh, github_api_get
 from refresh_data import refresh
 from source_style import ordered_teams, metric_text
 
@@ -90,28 +90,21 @@ def select_players(model,official,gw,targets):
     return picks
 
 def scripts(groups,targets,picks,weeks):
+    # Keep every board, ranked club and player; concise narration while the
+    # complete source metrics remain visible. Never speed up the voice.
     first,last=weeks[0],weeks[-1]
-    scenes=[{'page':0,'speech':f'Vortex fixture difficulty, gameweeks {first} to {last}. Lower is easier. Each cell shows the opponent, rating, projected goals and clean sheet chance.'}]
-    for i,t in enumerate(groups[:5]):
-        openings=['Leading the eight-week outlook','Next on the shortlist','Third in the rankings','Another favourable run','Rounding out the five']
-        scenes.append({'team':t['id'],'speech':f"{openings[i]}, {t['name']}, average difficulty {metric_text('fdr',t['fdr'])}. {metric_text('goals',t['goals'])} total goals, {metric_text('cs',t['cs'])} average clean sheet chance."})
-    scenes.append({'page':1,'speech':'The bottom ten complete the map. Red signals tougher fixtures.'})
-    for i,t in enumerate(reversed(groups[-3:])):
-        phrase=['The hardest run belongs to','Also facing a difficult stretch is','Third from bottom, watch'][i]
-        scenes.append({'team':t['id'],'speech':f"{phrase} {t['name']}. Average difficulty {metric_text('fdr',t['fdr'])}; clean sheet probability averages {metric_text('cs',t['cs'])}."})
-    scenes.append({'page':0,'speech':f'For gameweek {first} alone, five teams stand out.'})
-    for i,t in enumerate(targets):
-        rows=t['games'][0]['rows']
-        names={g['short']:g['name'] for g in groups}
-        opponents=' and '.join(names[r['opponent']]+(' at home' if r['venue']=='H' else ' away') for r in rows)
-        lead=['Start with','Consider','The next opportunity is','For another option, look at','Finally, consider'][i]
-        # In doubles, report separate per-fixture values rather than inventing a combined CS probability.
-        metrics='; '.join(f"{metric_text('fdr',r['overall_fdr'])} difficulty, {metric_text('goals',r['projected_goals'])} goals, {metric_text('cs',r['cs_probability'])} clean sheet chance" for r in rows)
-        scenes.append({'team':t['id'],'next':True,'speech':f"{lead} {t['name']}, against {opponents}. {metrics}."})
-        for j,p in enumerate(picks[t['id']]):
-            phrase=['First pick','Alternative'][j] if i==0 else ['Player to watch','Second option'][j] if i==1 else ['Top projection','Another route'][j] if i==2 else ['Priority','Complement'][j] if i==3 else ['Lead selection','Also on the radar'][j]
-            scenes.append({'team':t['id'],'next':True,'player':p['id'],'speech':f"{phrase}: {p['name']}, {p['next_xpts']:.1f} expected points, {p['next_xmins']:.0f} projected minutes."})
-    scenes.append({'page':1,'speech':'Projections are not guarantees. Check team news before transferring. Follow FPL Vortex.'})
+    scenes=[{'page':0,'speech':f'Vortex fixtures, weeks {first} to {last}. Lower difficulty is better.'}]
+    for t in groups[:5]:
+        scenes.append({'team':t['id'],'speech':f"{t['name']}: difficulty {metric_text('fdr',t['fdr'])}."})
+    scenes.append({'page':1,'speech':'Tougher runs are shown here.'})
+    for t in reversed(groups[-3:]):
+        scenes.append({'team':t['id'],'speech':f"{t['name']}: tough run, difficulty {metric_text('fdr',t['fdr'])}."})
+    scenes.append({'page':0,'speech':f'Five targets for gameweek {first}.'})
+    for t in targets:
+        scenes.append({'team':t['id'],'next':True,'speech':f"Next-round target: {t['name']}. See the fixture forecast."})
+        for p in picks[t['id']]:
+            scenes.append({'team':t['id'],'next':True,'player':p['id'],'speech':f"{p['name']}: {p['next_xpts']:.1f} expected points."})
+    scenes.append({'page':1,'speech':'Check team news. Forecasts are not guarantees.'})
     if len({s['speech'] for s in scenes})!=len(scenes):raise ValueError('Repeated narration segment')
     return scenes
 
@@ -126,9 +119,9 @@ def fetch_horizon(gw, upcoming, snap, now, session):
         # explicitly forecast gameweeks. The exact future-round row is required.
         repo='mukudahal/FPLVORTEX'
         api=f'https://api.github.com/repos/{repo}'
-        r=session.get(api+'/commits/main',timeout=(10,45));r.raise_for_status()
+        r=github_api_get(session,api+'/commits/main',timeout=(10,45));r.raise_for_status()
         commit=r.json()['sha']
-        r=session.get(api+'/git/trees/'+commit,params={'recursive':'1'},timeout=(10,45));r.raise_for_status()
+        r=github_api_get(session,api+'/git/trees/'+commit,params={'recursive':'1'},timeout=(10,45));r.raise_for_status()
         tree=r.json()
         if tree.get('truncated'):raise ValueError('Incomplete forecast tree')
         files=[p['path'] for p in tree['tree'] if p['path'].startswith('data/forecast-archive/') and f'/gw{gw-1}/' in p['path'] and p['path'].endswith('.json.gz') and not p['path'].endswith('.outcome.json.gz')]
