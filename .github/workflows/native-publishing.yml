@@ -17,6 +17,7 @@ on:
         default: check
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: native-social-publishing
   cancel-in-progress: false
@@ -31,6 +32,18 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y fonts-dejavu-core
       - run: python -m pip install requests==2.32.5 'Pillow>=11,<13'
       - run: python -m unittest discover -s tiktok/publishing -v
+      - name: Verify original archived WC-FH notebook artifact (read-only)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Archived GW14 is a regression input only, never a publication candidate.
+          gh api repos/mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST/actions/artifacts/15636368580/zip > "$RUNNER_TEMP/wc-fh-reports.zip"
+          for chip in free_hit wildcard; do
+            python tiktok/publishing/wc_fh_report.py "$RUNNER_TEMP/wc-fh-reports.zip" --chip "$chip" --gameweek 14 --output "$RUNNER_TEMP/$chip-plan.json"
+          done
+          echo 'Original Free Hit and Wildcard projections and starting XIs reconciled; no posts or uploads.'
   route:
     needs: test
     if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true' && vars.LEGACY_TIKTOK_CUTOVER_VERIFIED == 'true' && github.ref == 'refs/heads/main'
