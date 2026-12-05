@@ -1,0 +1,85 @@
+name: Saturday 6 PM FDR production
+on:
+  pull_request:
+    paths:
+      - 'tiktok/day2_fdr/**'
+      - '.github/workflows/produce-saturday-fdr.yml'
+  workflow_dispatch:
+  # Prepare ahead of the planned 18:00 Eastern publication; not a live post trigger.
+  schedule:
+    - cron: '0 19,20 * * 6'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: saturday-fdr-production
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          wanted='0 19,20 * * 6'
+          allowed=os.environ['EVENT']!='schedule' or (os.environ['CRON']==wanted and t.weekday()==5 and t.hour==15)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('allowed='+str(allowed).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - name: Dependencies
+        if: steps.clock.outputs.allowed == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Regression tests
+        if: steps.clock.outputs.allowed == 'true'
+        working-directory: tiktok/day2_fdr
+        run: python -m unittest -v
+      - name: Retrieve latest successful original FDR artifact (read-only)
+        if: steps.clock.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO=mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST
+          for run in $(gh run list --repo "$REPO" --workflow fpl-fdr.yml --branch main --status success --limit 10 --json databaseId --jq '.[].databaseId'); do
+            aid=$(gh api "repos/$REPO/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.expired == false and (.name | startswith("FPL-FDR-"))) | .id' | head -1)
+            if [ -n "$aid" ]; then
+              gh api "repos/$REPO/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/fdr-source.zip"
+              echo "Original source run: $run artifact: $aid"
+              break
+            fi
+          done
+          test -s "$RUNNER_TEMP/fdr-source.zip"
+      - name: Render full episode with fresh player predictions, graphics and measured speech
+        if: steps.clock.outputs.allowed == 'true'
+        working-directory: tiktok/day2_fdr
+        run: python -u produce.py "$RUNNER_TEMP/fdr-source.zip"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.clock.outputs.allowed == 'true'
+        with:
+          name: saturday-fdr-preview-${{ github.run_id }}
+          path: |
+            tiktok/day2_fdr/output/FPL_VORTEX_Saturday_FDR.mp4
+            tiktok/day2_fdr/output/episode.json
+            tiktok/day2_fdr/output/audit.json
+            tiktok/day2_fdr/output/board-*.png
+            tiktok/day2_fdr/output/card-*.png
+          if-no-files-found: warn
+          retention-days: 14
