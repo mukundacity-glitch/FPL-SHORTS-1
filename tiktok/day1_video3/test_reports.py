@@ -1,5 +1,7 @@
 import copy,gzip,hashlib,json,unittest
 from pathlib import Path
+from datetime import datetime,timezone
+from unittest.mock import patch
 import build,copied_math
 ROOT=Path(__file__).resolve().parent
 class ReportsTests(unittest.TestCase):
@@ -7,6 +9,15 @@ class ReportsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.owned=json.load(gzip.open(ROOT/'sources/owned_archive.json.gz','rt'))
         cls.tech=json.load(gzip.open(ROOT/'sources/technical_archive.json.gz','rt'))
+    def setUp(self):
+        # Archived regression evidence is tested at its original capture clock.
+        # Live production still uses the real UTC clock and freshness limits.
+        stamps=[self.owned['source_snapshot_at'],self.tech['generated_at'],
+                self.owned['model']['computedAt'],self.owned['model']['retrievedAt']]
+        captured=max(datetime.fromisoformat(s.replace('Z','+00:00')) for s in stamps)
+        clock=patch.object(build,'datetime',wraps=datetime)
+        mock_clock=clock.start();mock_clock.now.return_value=captured
+        self.addCleanup(clock.stop)
     def test_vendor_exact(self):
         for name,digest in copied_math.manifest['files'].items():self.assertEqual(hashlib.sha256((ROOT/'vendor'/name).read_bytes()).hexdigest(),digest)
     def test_source_math_axis_leaders_and_combined_order(self):

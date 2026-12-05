@@ -35,6 +35,8 @@ jobs:
       - name: Test source and branding gates
         run: python -m unittest -v
       - name: Build the current episode and render
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python -u produce.py
       - uses: actions/upload-artifact@v4
         with:

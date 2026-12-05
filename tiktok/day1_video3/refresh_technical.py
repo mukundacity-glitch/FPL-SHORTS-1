@@ -10,7 +10,7 @@ import requests
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'day1_video1'))
 from player_episode import select_basis
-from build_episode import fresh
+from build_episode import fresh, github_api_get
 CORE='https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/'
 
 def get(url):
@@ -48,7 +48,11 @@ def refresh(owned_path,out):
     b=owned['bootstrap'];fixtures=owned['fixtures'];review,nxt,confirmed=select_basis(b,fixtures,now);gw=review['id']
     games=[f for f in fixtures if f.get('event') and f['event']<=gw]
     if any(not f.get('finished') for f in games):raise ValueError('Immediately preceding round still has unplayed matches; do not substitute')
-    meta=get('https://api.github.com/repos/olbauday/FPL-Core-Insights/commits/main').json();commit=meta['sha'];year=int(nxt['deadline_time'][:4])
+    with requests.Session() as session:
+        response=github_api_get(session,'https://api.github.com/repos/olbauday/FPL-Core-Insights/commits/main',timeout=(10,40))
+        response.raise_for_status()
+        meta=response.json()
+    commit=meta['sha'];year=int(nxt['deadline_time'][:4])
     if int(nxt['deadline_time'][5:7])<7:year-=1
     root=f'{CORE}{commit}/data/{year}-{year+1}/'
     def csv_get(path):return list(csv.DictReader(StringIO(get(root+requests.utils.quote(path,safe='/')).text)))
