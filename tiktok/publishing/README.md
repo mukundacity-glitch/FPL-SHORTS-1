@@ -30,3 +30,12 @@ A missed deadline, stale evidence, failed source validation, incorrect destinati
 Run the `GitHub native social publishing` workflow with action `check` for a read-only connection test. The PR test job checks scheduling, freshness, incomplete episodes, captions and duplicate guards without live posting.
 
 References: Buffer GraphQL API createPost and tus hosting documentation; Meta Graph API v26 Instagram media and media_publish endpoints.
+
+## Repository isolation and controlled cutover
+
+- The destination is exclusively FPL-SHORTS-1. YouTube/WC-FH and all other repositories remain read-only. Telegram-Bot retains its existing Telegram and other non-TikTok services unchanged.
+- Both NATIVE_PUBLISHING_ENABLED and LEGACY_TIKTOK_CUTOVER_VERIFIED must remain unset until destination credentials, media rights, current source and render gates, queue reconciliation and legacy publisher quiescence have been independently verified. Never set the cutover flag while the old TikTok scheduler can still submit posts.
+- Before cutover, record the existing Buffer sent/queued history across both FPL channels, reconcile legacy GW episodes that lack edition markers, and preserve all queued posts. Keep the old scheduler in service until the destination is ready. Disable only its TikTok-specific publishing trigger during the coordinated switch, verify no in-flight legacy publishing jobs remain, and then enable the destination. Do not alter Telegram reports or unrelated workflows.
+- Rollback: first disable destination publishing and confirm no in-flight submissions remain; reconcile any new receipts and existing Buffer queue; only then restore legacy TikTok scheduling if safe. Never reset the receipt branch.
+- As of the Dec 4 preflight, the destination lacked BUFFER_API_KEY. The existing Telegram-Bot credential passed a read-only TikTok/Facebook check; that does not transfer the secret or certify the destination. Supply the destination secret through GitHub Settings or an approved organization secret grant, never in source, logs, or chat. Do not rotate or remove the existing working key during migration.
+- No live test post is authorized during this staging phase. Offline tests and read-only preflight do not establish successful public publication. If any prerequisite fails, stop with the existing scheduler unchanged.
