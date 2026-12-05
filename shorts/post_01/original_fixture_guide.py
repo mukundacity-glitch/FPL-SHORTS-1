@@ -7,8 +7,16 @@ from math import isfinite
 from zoneinfo import ZoneInfo
 from pathlib import Path
 import sys
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"tiktok/day3_watch"))
-from original_rank import FplSnapshot,collect_snapshot,upcoming_deadline
+# Import the existing data adapter without changing local module precedence.
+from importlib.util import spec_from_file_location, module_from_spec
+_adapter_path=Path(__file__).resolve().parents[2]/"tiktok/day3_watch/original_rank.py"
+_spec=spec_from_file_location("post01_source_adapter",_adapter_path)
+_adapter=module_from_spec(_spec)
+sys.modules[_spec.name]=_adapter
+_spec.loader.exec_module(_adapter)
+FplSnapshot=_adapter.FplSnapshot
+collect_snapshot=_adapter.collect_snapshot
+upcoming_deadline=_adapter.upcoming_deadline
 
 TIMEZONE=ZoneInfo("America/New_York")
 def number(value):
