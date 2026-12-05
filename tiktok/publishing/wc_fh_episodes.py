@@ -112,7 +112,7 @@ def episode(report, key, gw, out, assets=None):
         path=out/f"scene-{len(result):02}.png"
         image.save(path)
         result.append(dict(file=path.name,narration=narration))
-    label=plan["chip"]
+    label="FPL VORTEX" if key in ("selection","value","briefing") else plan["chip"]
     if key=="selection":
         case=scenes["fixture_heatmap"]["matchday_case"]
         ps=case["featured_players"]
