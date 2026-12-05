@@ -83,8 +83,12 @@ def build(now=None):
     teams={t['id']:t for t in b['teams']};players={};slides=[]
     for group,p,target in groups:
         pid=p['id'];t=teams[p['team']];v=projections.get(pid)
-        if not v:raise ValueError('Missing forecast for exact transfer leader')
-        players[str(pid)]={'name':p['web_name'],'code':p['code'],'team_code':t['code'],'team_id':t['id'],'team':t['name'],'club':t['short_name'],'next_xpts':v['points'],'next_xmins':v['expectedMinutes']}
+        # An exact gross-transfer leader may not have a model row (e.g. an
+        # injured or departed player). Preserve the official rank and disclose
+        # unavailable forecasts. The four price-watch picks still need a model.
+        if not v and group=='hold':raise ValueError('Missing forecast for price-watch player')
+        v=v or {}
+        players[str(pid)]={'name':p['web_name'],'code':p['code'],'team_code':t['code'],'team_id':t['id'],'team':t['name'],'club':t['short_name'],'next_xpts':v.get('points'),'next_xmins':v.get('expectedMinutes')}
         slides.append({'kind':group,'id':pid,'transfers_in':p['transfers_in_event'],'transfers_out':p['transfers_out_event'],'price_target':target[0] if target else None,'price_band':target[1] if target else None,'status':p['status'],'chance':p.get('chance_of_playing_next_round')})
     episode={'schema_version':1,'gameweek':gw,'next_gameweek':nxt,'season_through':gw,'review_confirmed':confirmed,'deadline':upcoming['deadline_time'],'source_snapshot_at':snap['retrieved_at'],'model_computed_at':model['computedAt'],'model_retrieved_at':model['retrievedAt'],'model_receipt':receipt,'price_update_at':deadline.isoformat(),'price_source_updated_at':updated.isoformat(),'players':players,'slides':slides,'bootstrap_names':{'elements':[p for p in b['elements'] if str(p['id']) in players],'teams':b['teams']}}
     def history(key):return key,get_json(f'{API}/element-summary/{key}/')
@@ -95,15 +99,17 @@ def build(now=None):
         p['round_points']=sum(float(x['total_points']) for x in h if x['round']==gw)
         opponents=p['fixtures'][0]['opponents']
         fixture=' and '.join(o['short_name']+' '+o['venue'] for o in opponents) if opponents else 'a blank'
-        xpts=round(p['next_xpts'],1);mins=round(p['next_xmins']);name=p['name']
+        xpts=round(p['next_xpts'],1) if p['next_xpts'] is not None else None
+        mins=round(p['next_xmins']) if p['next_xmins'] is not None else None
+        name=p['name']
         # Transfer demand is not a recommendation on its own. Give a conditional reason.
         if row['kind']=='buy':
-            reason='check availability' if row['status']!='a' or row['chance'] not in (None,100) else ('strong projected role' if mins>=60 else 'minutes risk')
-            speech=f"{name}. {xpts} xPts, {fixture}. {reason.capitalize()}."
+            reason='check availability' if row['status']!='a' or row['chance'] not in (None,100) else ('model forecast unavailable' if mins is None else 'strong projected role' if mins>=60 else 'minutes risk')
+            speech=(f"{name}. {xpts} xPts, {fixture}. {reason.capitalize()}." if xpts is not None else f"{name}. No model forecast. {fixture}. {reason.capitalize()}.")
             banner=f"{row['transfers_in']:,} transfers IN"
         elif row['kind']=='sell':
-            reason='availability risk' if row['status']!='a' or row['chance'] not in (None,100) else ('minutes risk' if mins<60 else 'compare replacements before selling')
-            speech=f"{name}. {xpts} xPts, {fixture}. {reason.capitalize()}."
+            reason='availability risk' if row['status']!='a' or row['chance'] not in (None,100) else ('model forecast unavailable' if mins is None else 'minutes risk' if mins<60 else 'compare replacements before selling')
+            speech=(f"{name}. {xpts} xPts, {fixture}. {reason.capitalize()}." if xpts is not None else f"{name}. No model forecast. {fixture}. {reason.capitalize()}.")
             banner=f"{row['transfers_out']:,} transfers OUT"
         else:
             direction='rise' if row['price_target']>0 else 'fall'
