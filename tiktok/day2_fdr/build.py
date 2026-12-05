@@ -51,7 +51,9 @@ def ranked(payload,weeks):
             if not isinstance(r[k],(int,float)) or not math.isfinite(r[k]) or not lo<=r[k]<=hi:raise ValueError('Invalid source metric '+k)
     for team in ordered_teams(payload,weeks,'rolling','overall'):
         rows=[r for r in source if r['team_id']==team['id']]
-        if not rows:raise ValueError('Club has no rated fixture in forecast horizon')
+        if not rows:
+            if len(weeks)==1:continue
+            raise ValueError('Club has no rated fixture in forecast horizon')
         games=[]
         for w in weeks:
             cells=sorted([r for r in rows if r['gameweek']==w],key=lambda r:r.get('kickoff') or '')
@@ -88,18 +90,19 @@ def select_players(model,official,gw,targets):
 
 def scripts(groups,targets,picks,weeks):
     first,last=weeks[0],weeks[-1]
-    scenes=[{'page':0,'speech':f'Plan beyond the deadline. Here is the Vortex fixture difficulty map, gameweeks {first} to {last}. Lower ratings signal easier opponents. Each square includes projected goals and the chance of a clean sheet. These are model estimates.'}]
+    scenes=[{'page':0,'speech':f'Vortex fixture difficulty, gameweeks {first} to {last}. Lower is easier. Each cell shows the opponent, rating, projected goals and clean sheet chance.'}]
     for i,t in enumerate(groups[:5]):
         openings=['Leading the eight-week outlook','Next on the shortlist','Third in the rankings','Another favourable run','Rounding out the five']
-        scenes.append({'team':t['id'],'speech':f"{openings[i]}, {t['name']}, average difficulty {metric_text('fdr',t['fdr'])}. The model forecasts {metric_text('goals',t['goals'])} total goals and {metric_text('cs',t['cs'])} average clean sheet odds."})
-    scenes.append({'page':1,'speech':'The second board completes all twenty clubs. Red identifies the toughest fixtures, not an automatic instruction to sell.'})
+        scenes.append({'team':t['id'],'speech':f"{openings[i]}, {t['name']}, average difficulty {metric_text('fdr',t['fdr'])}. {metric_text('goals',t['goals'])} total goals, {metric_text('cs',t['cs'])} average clean sheet chance."})
+    scenes.append({'page':1,'speech':'The bottom ten complete the map. Red signals tougher fixtures.'})
     for i,t in enumerate(reversed(groups[-3:])):
         phrase=['The hardest run belongs to','Also facing a difficult stretch is','Third from bottom, watch'][i]
         scenes.append({'team':t['id'],'speech':f"{phrase} {t['name']}. Average difficulty {metric_text('fdr',t['fdr'])}; clean sheet probability averages {metric_text('cs',t['cs'])}."})
-    scenes.append({'page':0,'speech':f'Now narrow the focus to gameweek {first}. Here are five immediate targets, ranked independently of the longer run.'})
+    scenes.append({'page':0,'speech':f'For gameweek {first} alone, five teams stand out.'})
     for i,t in enumerate(targets):
         rows=t['games'][0]['rows']
-        opponents=' and '.join(r['opponent']+(' at home' if r['venue']=='H' else ' away') for r in rows)
+        names={g['short']:g['name'] for g in groups}
+        opponents=' and '.join(names[r['opponent']]+(' at home' if r['venue']=='H' else ' away') for r in rows)
         lead=['Start with','Consider','The next opportunity is','For another option, look at','Finally, consider'][i]
         # In doubles, report separate per-fixture values rather than inventing a combined CS probability.
         metrics='; '.join(f"{metric_text('fdr',r['overall_fdr'])} difficulty, {metric_text('goals',r['projected_goals'])} goals, {metric_text('cs',r['cs_probability'])} clean sheet chance" for r in rows)
@@ -107,7 +110,7 @@ def scripts(groups,targets,picks,weeks):
         for j,p in enumerate(picks[t['id']]):
             phrase=['First pick','Alternative'][j] if i==0 else ['Player to watch','Second option'][j] if i==1 else ['Top projection','Another route'][j] if i==2 else ['Priority','Complement'][j] if i==3 else ['Lead selection','Also on the radar'][j]
             scenes.append({'team':t['id'],'next':True,'player':p['id'],'speech':f"{phrase}: {p['name']}, {p['next_xpts']:.1f} expected points, {p['next_xmins']:.0f} projected minutes."})
-    scenes.append({'page':1,'speech':'Compare these projections with the latest team news before making transfers. Follow FPL Vortex for the next update.'})
+    scenes.append({'page':1,'speech':'Projections are not guarantees. Check team news before transferring. Follow FPL Vortex.'})
     if len({s['speech'] for s in scenes})!=len(scenes):raise ValueError('Repeated narration segment')
     return scenes
 
@@ -130,6 +133,7 @@ def build(report,now=None):
     groups=ranked(payload,weeks)
     next_groups=ranked(payload,[gw])
     ids=[x['id'] for x in next_groups[:5]]
+    if len(ids)!=5:raise ValueError('Five upcoming clubs required')
     targets=[next(t for t in groups if t['id']==tid) for tid in ids]
     with requests.Session() as session:model,receipt=fetch_model(gw,now,session)
     if model['targetGw']!=gw or instant(model['deadlineAt'])!=instant(upcoming['deadline_time']):raise ValueError('Player model target/deadline mismatch')
