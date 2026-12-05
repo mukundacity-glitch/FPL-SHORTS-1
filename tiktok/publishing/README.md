@@ -52,3 +52,10 @@ python tiktok/publishing/wc_fh_portrait.py plan.json preview --photos photos --p
 ```
 
 The optional local MP4 preview uses Ryan at -10% narration rate, holds each scene to measured speech length with a short pause, and rejects narration above 165 words per minute. It never submits a social post. CI fixture checks use synthetic data for geometry and guards only; those fixtures are not real forecasts. No production scheduling, caption synchronization, animation, music integration, additional episode types, or real-source preview has yet been certified for this renderer. Leave the existing publisher unchanged until these gates pass.
+
+## Latest migration checkpoint
+
+- The original archived WC-FH notebook artifact was reconciled by CI for both chips. Use archive data for regression/preview only, never live publication.
+- Buffer TikTok and Facebook destination and Meta identity preflight passed; read-only verification is not proof of publishing scope.
+- The earlier proposed daily-slot schedule above is **not approved** and has been removed from workflow triggers; live route is explicitly disabled. The copied `legacy_schedule.py` retains the existing hourly trigger, original seven episode keys/titles and timing function, plus the separate player-selection marker. The new scheduler must use these contracts rather than the proposed fixed daily slots.
+- The portrait-preview job generates archived opening-lineup/captain previews using verified official player photos and slow fresh narration, without a publishing credential. It is not yet a replacement for all eight live episode types. Review visual/audio output and complete remaining categories, source freshness, upload/write scope, caption/music rights, and schedule integration before any live cutover.
