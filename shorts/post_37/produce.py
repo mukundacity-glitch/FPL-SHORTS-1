@@ -83,7 +83,8 @@ def render(ep,out):
         for frame in range(31):
             progress=1-(1-frame/30)**2
             layer=card(p,ep["gameweek"],m,progress)
-            pos=round(40+1040*(1-progress)) if frame<9 else 40
+            slide=min(1,frame/9)
+            pos=round(40+1040*(1-slide)**2)
             im=base.copy();im.paste(layer,(pos,225),layer)
             for box in [(0,0,400,170),(804,0,W,170),(0,1780,W,H)]:
                 if im.crop(box).tobytes()!=original.crop(box).tobytes():raise ValueError("Protected branding altered")
