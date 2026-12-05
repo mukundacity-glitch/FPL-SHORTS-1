@@ -145,10 +145,46 @@ def render(plan, out, assets=None):
     (out/"scenes.json").write_text(json.dumps({"model":plan["model"],"scenes":manifest},indent=2),encoding="utf-8")
     return manifest
 
+def make_preview(out, scenes, target):
+    """Render audio-paced native scenes to a local MP4; never publish."""
+    import asyncio
+    import subprocess
+    import edge_tts
+    work=out/"preview_work"
+    work.mkdir(exist_ok=True)
+    common=["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y"]
+    clips=[]
+    for index,scene in enumerate(scenes):
+        audio=work/f"{index:02}.mp3"
+        asyncio.run(edge_tts.Communicate(scene["narration"],VOICE,rate=VOICE_RATE).save(str(audio)))
+        duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
+            "-of","default=noprint_wrappers=1:nokey=1",str(audio)]))
+        words=len(scene["narration"].split())
+        if not 0 < duration < 60 or words/duration*60 > 165:
+            raise ValueError("Narration exceeds comfortable pace")
+        seconds=duration+0.75
+        clip=work/f"{index:02}.mp4"
+        subprocess.run(common+["-loop","1","-framerate","30","-i",str(out/scene["file"]),"-i",str(audio),
+            "-vf","setsar=1,format=yuv420p","-af","apad=pad_dur=0.75","-t",str(seconds),"-c:v","libx264",
+            "-preset","fast","-crf","19","-c:a","aac","-ar","48000","-ac","2","-movflags","+faststart",
+            str(clip)],check=True,timeout=180)
+        clips.append(clip)
+    listing=work/"concat.txt"
+    listing.write_text("\n".join("file '"+c.name+"'" for c in clips)+"\n")
+    subprocess.run(common+["-f","concat","-safe","1","-i",str(listing),"-c","copy","-movflags","+faststart",
+        str(target)],check=True,timeout=180)
+    probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(target)]))
+    video=next(s for s in probe["streams"] if s["codec_type"]=="video")
+    if (video["width"],video["height"],video["codec_name"])!=(W,H,"h264") or not any(s["codec_type"]=="audio" for s in probe["streams"]):
+        raise ValueError("Preview failed portrait export checks")
+
 if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("plan",type=Path)
     p.add_argument("out",type=Path)
     p.add_argument("--photos",type=Path,required=True)
+    p.add_argument("--preview",action="store_true")
     a=p.parse_args()
-    render(json.loads(a.plan.read_text()),a.out,a.photos)
+    scenes=render(json.loads(a.plan.read_text()),a.out,a.photos)
+    if a.preview:
+        make_preview(a.out,scenes,a.out/"wc-fh-preview.mp4")
