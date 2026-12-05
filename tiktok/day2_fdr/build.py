@@ -10,7 +10,7 @@ from zipfile import ZipFile
 import requests
 
 ROOT=Path(__file__).resolve().parent
-sys.path.insert(0,str(ROOT.parent/'day1_video1'))
+sys.path.insert(1,str(ROOT.parent/'day1_video1'))
 from build_episode import fetch_model, fresh
 from refresh_data import refresh
 from source_style import ordered_teams, metric_text
