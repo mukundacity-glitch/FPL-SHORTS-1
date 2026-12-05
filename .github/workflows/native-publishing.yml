@@ -32,7 +32,7 @@ jobs:
       - run: python -m unittest discover -s tiktok/publishing -v
   route:
     needs: test
-    if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true'
+    if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true' && vars.LEGACY_TIKTOK_CUTOVER_VERIFIED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       slot: ${{ steps.route.outputs.slot }}
@@ -98,6 +98,7 @@ jobs:
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: |
           test "$MEDIA_RIGHTS_VERIFIED" = true
+          test "$GITHUB_REPOSITORY" = 'mukundacity-glitch/FPL-SHORTS-1'
           python -m pip install requests==2.32.5
           python tiktok/publishing/run.py check
       - name: Render selected approved video
