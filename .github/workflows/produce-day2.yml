@@ -4,11 +4,7 @@ on:
     paths:
       - 'tiktok/day2_video1/**'
       - '.github/workflows/produce-day2.yml'
-  schedule:
-    # Sunday 04:15 Eastern preparation (09:15 UTC winter, 08:15 summer).
-    - cron: '15 8,9 * * 0'
-    # One-time Saturday December 5 launch, guarded by date below.
-    - cron: '15 9 5 12 *'
+  # Render-only until the confirmed Saturday two-post schedule is wired. No Sunday schedule.
   workflow_dispatch:
 permissions:
   contents: read
