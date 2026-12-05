@@ -5,9 +5,10 @@ on:
       - 'tiktok/day2_fdr/**'
       - '.github/workflows/produce-saturday-fdr.yml'
   workflow_dispatch:
-  # Prepare ahead of the planned 18:00 Eastern publication; not a live post trigger.
+  # Prepare and stage at 15:00 Eastern, publish Instagram at 18:00 Eastern.
   schedule:
     - cron: '0 19,20 * * 6'
+    - cron: '0 22,23 * * 6'
 permissions:
   contents: read
   actions: read
@@ -16,8 +17,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   render:
+    if: github.event_name != 'schedule' || github.event.schedule == '0 19,20 * * 6'
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    permissions:
+      contents: write
+      actions: read
     steps:
       - id: clock
         env:
@@ -71,6 +76,14 @@ jobs:
         if: steps.clock.outputs.allowed == 'true'
         working-directory: tiktok/day2_fdr
         run: python -u produce.py "$RUNNER_TEMP/fdr-source.zip"
+      - name: Stage validated Saturday FDR for 18:00 Eastern (scheduled main only)
+        if: success() && steps.clock.outputs.allowed == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python tiktok/day2_fdr/publish_fdr.py stage
       - uses: actions/upload-artifact@v4
         if: always() && steps.clock.outputs.allowed == 'true'
         with:
@@ -83,3 +96,36 @@ jobs:
             tiktok/day2_fdr/output/card-*.png
           if-no-files-found: warn
           retention-days: 14
+
+  instagram:
+    if: github.event_name == 'schedule' && github.event.schedule == '0 22,23 * * 6' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - id: clock
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('allowed='+str(t.weekday()==5 and t.hour==18 and t.minute<=15).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - if: steps.clock.outputs.allowed == 'true'
+        run: python -m pip install requests==2.32.5
+      - if: steps.clock.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python tiktok/day2_fdr/publish_fdr.py instagram
