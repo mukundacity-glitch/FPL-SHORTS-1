@@ -1,0 +1,115 @@
+name: Sunday 6 AM Position Watch production
+on:
+  pull_request:
+    paths:
+      - 'tiktok/day3_watch/**'
+      - '.github/workflows/produce-sunday-watch.yml'
+  workflow_dispatch:
+  # Prepare and stage at 03:00 Eastern, publish Instagram at 06:00 Eastern.
+  schedule:
+    - cron: '0 7,8 * * 0'
+    - cron: '0 10,11 * * 0'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sunday-watch-production
+  cancel-in-progress: false
+jobs:
+  render:
+    if: github.event_name != 'schedule' || github.event.schedule == '0 7,8 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          wanted='0 7,8 * * 0'
+          allowed=os.environ['EVENT']!='schedule' or (os.environ['CRON']==wanted and t.weekday()==6 and t.hour==3)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('allowed='+str(allowed).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - name: Dependencies
+        if: steps.clock.outputs.allowed == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Regression tests
+        if: steps.clock.outputs.allowed == 'true'
+        working-directory: tiktok/day3_watch
+        run: python -m unittest -v
+      - name: Render full episode with fresh player predictions, graphics and measured speech
+        if: steps.clock.outputs.allowed == 'true'
+        working-directory: tiktok/day3_watch
+        run: python -u produce.py
+      - name: Stage validated Sunday Position Watch for 06:00 Eastern (scheduled main only)
+        if: success() && steps.clock.outputs.allowed == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python tiktok/day3_watch/publish_watch.py stage
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.clock.outputs.allowed == 'true'
+        with:
+          name: sunday-watch-preview-${{ github.run_id }}
+          path: |
+            tiktok/day3_watch/output/FPL_VORTEX_Sunday_Watch.mp4
+            tiktok/day3_watch/output/episode.json
+            tiktok/day3_watch/output/audit.json
+            tiktok/day3_watch/output/preview-*.png
+            tiktok/day3_watch/output/card-*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  instagram:
+    if: github.event_name == 'schedule' && github.event.schedule == '0 10,11 * * 0' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - id: clock
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('allowed='+str(t.weekday()==6 and t.hour==6 and t.minute<=15).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - if: steps.clock.outputs.allowed == 'true'
+        run: python -m pip install requests==2.32.5
+      - if: steps.clock.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python tiktok/day3_watch/publish_watch.py instagram
