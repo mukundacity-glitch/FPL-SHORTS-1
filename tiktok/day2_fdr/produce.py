@@ -17,7 +17,10 @@ def box(d,rect,fill,outline=None,width=1,radius=5):
     d.rounded_rectangle(rect,radius=radius,fill=fill,outline=outline,width=width)
 
 def label(d,x,y,s,size=24,maxw=150,color=WHITE,anchor='mt'):
-    text(d,(x,y),s,size,color,maxw,anchor)
+    s=str(s)
+    while size>12 and d.textlength(s,font=font(size))>maxw:size-=1
+    if d.textlength(s,font=font(size))>maxw:raise ValueError('Text overflow: '+s)
+    d.text((x,y),s,font=font(size),fill=color,anchor=anchor)
 
 def crest_assets(ep,folder):
     folder.mkdir(parents=True,exist_ok=True)
@@ -38,7 +41,7 @@ def metric(d,x,y,w,h,kind,value,show=None):
     band=metric_band(kind,value);bg=PALETTE[band]
     ink='white' if band=='red' else '#07111b'
     box(d,(x,y,x+w-2,y+h-2),bg,radius=4)
-    label(d,x+w/2,y+2,show or metric_text(kind,value),22,w-6,ink)
+    label(d,x+w/2,y+2,show or metric_text(kind,value),16 if h<=25 else 22,w-6,ink)
 
 def board(ep,scene,base,crests):
     im=base.copy();d=ImageDraw.Draw(im);page=page_for(ep,scene)
@@ -73,15 +76,14 @@ def board(ep,scene,base,crests):
                 c=PALETTE[metric_band('fdr',r['overall_fdr'])]
                 ink=WHITE if metric_band('fdr',r['overall_fdr'])=='red' else INK
                 box(d,(x,yy,x+CELL-2,yy+hh-2),c)
-                label(d,x+CELL/2,yy+1,f"{r['opponent']}[{r['venue']}]",20,CELL-5,ink)
-                label(d,x+CELL/2,yy+(18 if len(games)==2 else 29),metric_text('fdr',r['overall_fdr']),23,CELL-5,ink)
+                label(d,x+CELL/2,yy+1,f"{r['opponent']}[{r['venue']}]" + (' '+metric_text('fdr',r['overall_fdr']) if len(games)==2 else ''),17 if len(games)==2 else 20,CELL-5,ink)
+                if len(games)==1:label(d,x+CELL/2,yy+29,metric_text('fdr',r['overall_fdr']),23,CELL-5,ink)
                 if len(games)==1:
                     metric(d,x,yy+58,CELL//2,36,'goals',r['projected_goals'])
                     metric(d,x+CELL//2,yy+58,CELL-CELL//2,36,'cs',r['cs_probability'])
                 else:
-                    # Double gameweeks are too dense for three metrics in the overview.
-                    # A separate full-size metrics panel below gives both values for the selected club.
-                    pass
+                    metric(d,x,yy+21,CELL//2,25,'goals',r['projected_goals'])
+                    metric(d,x+CELL//2,yy+21,CELL-CELL//2,25,'cs',r['cs_probability'])
         metric(d,BOARD_END-98,y+4,96,96,'fdr',t['fdr'])
         if selected:
             d.rectangle((X,y,BOARD_END,y+ROW-4),outline=GOLD,width=4)
@@ -99,7 +101,7 @@ def board(ep,scene,base,crests):
     else:
         label(d,510,1555,'Premier League forecasts only • Cup fixtures not rated',24,920)
         label(d,510,1600,'BLANK = no fixture  /  TBC = unresolved',23,920)
-        label(d,510,1640,'Double fixtures shown separately; active club metrics below',22,920)
+        label(d,510,1640,'Double fixtures shown separately; selected club metrics below',22,920)
     return im
 
 def card(ep,p,media):
