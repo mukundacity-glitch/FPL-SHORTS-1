@@ -73,6 +73,8 @@ jobs:
           done
           test -s "$RUNNER_TEMP/fdr-source.zip"
       - name: Render full episode with fresh player predictions, graphics and measured speech
+        env:
+          GH_TOKEN: ${{ github.token }}
         if: steps.clock.outputs.allowed == 'true'
         working-directory: tiktok/day2_fdr
         run: python -u produce.py "$RUNNER_TEMP/fdr-source.zip"
