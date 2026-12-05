@@ -30,12 +30,24 @@ def select_gameweeks(bootstrap, fixtures, now):
     return max(completed, key=lambda e: e['id']), min(upcoming, key=lambda e: e['deadline_time'])
 
 
+def github_api_get(session, url, **kwargs):
+    # Send the runner token only to GitHub's API, never official FPL or raw assets.
+    from urllib.parse import urlsplit
+    target=urlsplit(url)
+    if target.scheme!="https" or target.netloc!="api.github.com":
+        raise ValueError("Invalid GitHub API host")
+    token=os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    headers={"Accept":"application/vnd.github+json"}
+    if token:headers["Authorization"]="Bearer "+token
+    return session.get(url,headers=headers,allow_redirects=False,**kwargs)
+
+
 def fetch_model(gameweek, now, session):
     api = f'https://api.github.com/repos/{MODEL_REPO}'
-    response = session.get(f'{api}/commits/main', timeout=(10, 45))
+    response = github_api_get(session,f'{api}/commits/main', timeout=(10, 45))
     response.raise_for_status()
     commit = response.json()['sha']
-    response = session.get(f'{api}/git/trees/{commit}', params={'recursive': '1'}, timeout=(10, 45))
+    response = github_api_get(session,f'{api}/git/trees/{commit}', params={'recursive': '1'}, timeout=(10, 45))
     response.raise_for_status()
     tree = response.json()
     if tree.get('truncated'):
