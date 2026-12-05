@@ -160,9 +160,18 @@ def verify_connections():
     result=b.gql("query { account { organizations { id } } }")
     if not any(x["id"]=="6b10c7324e7d59d54ca59304" for x in result["account"]["organizations"]):
         raise ValueError("Buffer organization mismatch")
-    for c in CHANNELS.values():
-        # Read access must work without submitting any content.
-        next(iter(b.posts(c)),None)
+    expected = {"tiktok": "fpl_vortex", "facebook": "fpl vortex"}
+    for platform, c in CHANNELS.items():
+        query = ("query { channel(input: { id: " + json.dumps(c)
+                 + " }) { id name service isDisconnected isLocked isQueuePaused } }")
+        channel = b.gql(query)["channel"]
+        if (channel["id"] != c or channel["service"].lower() != platform
+                or channel["name"].lower().lstrip("@") != expected[platform]
+                or channel["isDisconnected"] or channel["isLocked"]
+                or channel["isQueuePaused"]):
+            raise ValueError("Incorrect or unavailable Buffer destination: " + platform)
+        next(iter(b.posts(c)), None)
+        print("Verified connected Buffer destination:", platform)
     Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN")).verify()
     print("Read-only API credentials verified; publishing scopes still require a live test")
 
