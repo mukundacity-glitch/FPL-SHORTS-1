@@ -54,5 +54,42 @@ class Contracts(unittest.TestCase):
         b.posts=Mock(return_value=iter([prior]))
         self.assertEqual(b.existing("facebook",due,"a"*64),prior)
 
+
+    def test_preflight_refuses_wrong_buffer_destination(self):
+        from unittest.mock import patch
+        from run import verify_connections
+        with patch("run.Buffer") as cls, patch("run.Instagram") as ig:
+            b = cls.return_value
+            b.gql.side_effect = [
+                {"account": {"organizations": [{"id": "6b10c7324e7d59d54ca59304"}]}},
+                {"channel": {"id": CHANNELS["tiktok"], "name": "other_account",
+                             "service": "tiktok", "isDisconnected": False,
+                             "isLocked": False, "isQueuePaused": False}},
+            ]
+            with self.assertRaisesRegex(ValueError, "Incorrect or unavailable"):
+                verify_connections()
+            b.posts.assert_not_called()
+            ig.assert_not_called()
+
+    def test_preflight_only_reads_verified_destinations(self):
+        from unittest.mock import patch
+        from run import verify_connections
+        with patch("run.Buffer") as cls, patch("run.Instagram") as ig:
+            b = cls.return_value
+            def channel(platform, name):
+                return {"channel": {"id": CHANNELS[platform], "name": name,
+                    "service": platform, "isDisconnected": False,
+                    "isLocked": False, "isQueuePaused": False}}
+            b.gql.side_effect = [
+                {"account": {"organizations": [{"id": "6b10c7324e7d59d54ca59304"}]}},
+                channel("tiktok", "@fpl_vortex"), channel("facebook", "FPL Vortex"),
+            ]
+            b.posts.side_effect = lambda c: iter([])
+            verify_connections()
+            self.assertEqual(b.posts.call_count, 2)
+            b.schedule.assert_not_called()
+            b.upload.assert_not_called()
+            ig.return_value.verify.assert_called_once()
+
 if __name__=="__main__":
     unittest.main()
