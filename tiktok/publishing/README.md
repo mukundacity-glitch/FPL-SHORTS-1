@@ -39,3 +39,16 @@ References: Buffer GraphQL API createPost and tus hosting documentation; Meta Gr
 - Rollback: first disable destination publishing and confirm no in-flight submissions remain; reconcile any new receipts and existing Buffer queue; only then restore legacy TikTok scheduling if safe. Never reset the receipt branch.
 - As of the Dec 4 preflight, the destination lacked BUFFER_API_KEY. The existing Telegram-Bot credential passed a read-only TikTok/Facebook check; that does not transfer the secret or certify the destination. Supply the destination secret through GitHub Settings or an approved organization secret grant, never in source, logs, or chat. Do not rotate or remove the existing working key during migration.
 - No live test post is authorized during this staging phase. Offline tests and read-only preflight do not establish successful public publication. If any prerequisite fails, stop with the existing scheduler unchanged.
+
+## WC/FH portrait renderer (preview only)
+
+`wc_fh_portrait.py` draws a fresh 1080x1920 starting-XI and captaincy scene for each supplied gameweek using the structured source plan contract from WC-FH's `make_plan` and `scene_copy`. It does not open or crop the YouTube master. The original plan must contain the authentic model label, squad, weekly projections and lineups. No forecast substitution is permitted. The standalone plan schema has been used as a reference; the production notebook report adapter and real player photo provenance still require verification before this can replace the live WC-FH episode renderer.
+
+For an authentic compatible plan and verified player PNGs named by player ID, run:
+
+```sh
+python -m pip install 'Pillow>=11,<13' 'edge-tts>=7,<8'
+python tiktok/publishing/wc_fh_portrait.py plan.json preview --photos photos --preview
+```
+
+The optional local MP4 preview uses Ryan at -10% narration rate, holds each scene to measured speech length with a short pause, and rejects narration above 165 words per minute. It never submits a social post. CI fixture checks use synthetic data for geometry and guards only; those fixtures are not real forecasts. No production scheduling, caption synchronization, animation, music integration, additional episode types, or real-source preview has yet been certified for this renderer. Leave the existing publisher unchanged until these gates pass.
