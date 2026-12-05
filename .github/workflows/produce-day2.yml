@@ -52,6 +52,8 @@ jobs:
         working-directory: tiktok/day2_video1
         run: python -m unittest -v
       - name: Produce current twelve-player transfer edition
+        env:
+          GH_TOKEN: ${{ github.token }}
         working-directory: tiktok/day2_video1
         run: python -u produce.py
       - uses: actions/upload-artifact@v4
