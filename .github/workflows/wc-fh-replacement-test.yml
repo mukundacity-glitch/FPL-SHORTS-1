@@ -1,0 +1,67 @@
+name: WC-FH all episode replacement test
+on:
+  pull_request:
+    paths:
+      - 'tiktok/publishing/**'
+      - '.github/workflows/wc-fh-replacement-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        key: [selection, value, captain, briefing, wildcard, fixtures, squad, plan]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: python -m pip install 'Pillow>=11,<13' 'requests>=2.32,<3' 'edge-tts>=7,<8'
+      - name: Run offline regression tests
+        run: python -m unittest discover -s tiktok/publishing -v
+      - name: Read original archived report without modifying source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST/actions/artifacts/15636368580/zip > "$RUNNER_TEMP/reports.zip"
+      - name: Render original native scenes and slower voice
+        env:
+          EPISODE: ${{ matrix.key }}
+        run: python tiktok/publishing/wc_fh_episodes.py "$RUNNER_TEMP/reports.zip" --key "$EPISODE" --gameweek 14 --out "$RUNNER_TEMP/replacement"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: archived-preview-${{ matrix.key }}
+          path: |
+            ${{ runner.temp }}/replacement/*.png
+            ${{ runner.temp }}/replacement/*.json
+            ${{ runner.temp }}/replacement/*.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+  source-and-queue-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'wc-fh-complete-cutover'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'Pillow>=11,<13' 'requests>=2.32,<3'
+      - name: Verify current official deadline, source and queue (no mutation)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: python tiktok/publishing/wc_fh_production_check.py
