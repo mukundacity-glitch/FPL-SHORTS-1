@@ -1,0 +1,192 @@
+name: GitHub native social publishing
+on:
+  pull_request:
+    paths:
+      - 'tiktok/publishing/**'
+      - '.github/workflows/native-publishing.yml'
+  # Existing legacy hourly schedule remains in Telegram-Bot until parity and cutover are verified.
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Read-only check or test (never bypass gates)'
+        type: choice
+        options: [check, test]
+        default: check
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-social-publishing
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-dejavu-core
+      - run: python -m pip install requests==2.32.5 'Pillow>=11,<13'
+      - run: python -m unittest discover -s tiktok/publishing -v
+      - name: Verify original archived WC-FH notebook artifact (read-only)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Archived GW14 is a regression input only, never a publication candidate.
+          gh api repos/mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST/actions/artifacts/15636368580/zip > "$RUNNER_TEMP/wc-fh-reports.zip"
+          for chip in free_hit wildcard; do
+            python tiktok/publishing/wc_fh_report.py "$RUNNER_TEMP/wc-fh-reports.zip" --chip "$chip" --gameweek 14 --output "$RUNNER_TEMP/$chip-plan.json"
+          done
+          echo 'Original Free Hit and Wildcard projections and starting XIs reconciled; no posts or uploads.'
+  portrait-preview:
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: python -m pip install 'Pillow>=11,<13' 'requests>=2.32,<3' 'edge-tts>=7,<8'
+      - name: Read-only original WC-FH archived report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST/actions/artifacts/15636368580/zip > "$RUNNER_TEMP/wc-fh-reports.zip"
+      - name: Render native portrait previews with official player photos and measured narration
+        run: |
+          set -euo pipefail
+          for chip in free_hit wildcard; do
+            python tiktok/publishing/wc_fh_preview.py "$RUNNER_TEMP/wc-fh-reports.zip" --chip "$chip" --gameweek 14 --output "$RUNNER_TEMP/wc-fh-preview/$chip"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wc-fh-native-preview-${{ github.run_id }}
+          path: ${{ runner.temp }}/wc-fh-preview/
+          if-no-files-found: warn
+          retention-days: 14
+  route:
+    needs: test
+    if: ${{ false }} # Proposed daily-slot routing retired; do not activate until legacy cadence is wired
+    runs-on: ubuntu-latest
+    outputs:
+      slot: ${{ steps.route.outputs.slot }}
+      action: ${{ steps.route.outputs.action }}
+    steps:
+      - id: route
+        env:
+          TRIGGER: ${{ github.event.schedule }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t = datetime.now(ZoneInfo("America/New_York"))
+          if os.environ["TRIGGER"].startswith("30 "):
+              if t.hour == 20 and 30 <= t.minute <= 59:
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+                      print("slot=1",file=f)
+                      print("action=reconcile",file=f)
+              raise SystemExit(0)
+          prep = os.environ["TRIGGER"].startswith("15 ")
+          hours = (5,11,16) if prep else (9,14,19)
+          if t.hour in hours and (15 <= t.minute < 45 if prep else t.minute <= 15):
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+                  print("slot="+str(hours.index(t.hour)+1),file=f)
+                  print("action="+("stage" if prep else "instagram"),file=f)
+          else:
+              print("Outside local execution window; no posts submitted.")
+          PY
+  preflight:
+    needs: test
+    if: (github.event_name == 'workflow_dispatch' && inputs.action == 'check') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5
+      - env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: python tiktok/publishing/run.py check
+  live:
+    needs: route
+    if: needs.route.outputs.slot != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: write
+    env:
+      SLOT: ${{ needs.route.outputs.slot }}
+      ACTION: ${{ needs.route.outputs.action }}
+      MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check prerequisites before production
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: |
+          test "$MEDIA_RIGHTS_VERIFIED" = true
+          test "$GITHUB_REPOSITORY" = 'mukundacity-glitch/FPL-SHORTS-1'
+          python -m pip install requests==2.32.5
+          python tiktok/publishing/run.py check
+      - name: Render selected approved video
+        if: env.ACTION == 'stage'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          cd "tiktok/day1_video$SLOT"
+          python -m pip install -r requirements.txt
+          python -m unittest -v
+          if [[ "$SLOT" != 1 ]]; then
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 'https://raw.githubusercontent.com/mukundacity-glitch/MY-FPL-DATA/main/independent_data/archive/latest.json.gz' -o sources/owned_archive.json.gz.tmp
+            gzip -t sources/owned_archive.json.gz.tmp
+            mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
+          fi
+          python -u produce.py
+          if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
+      - name: Submit only validated content
+        if: env.ACTION == 'stage'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tiktok/publishing/run.py stage --slot "$SLOT" --root "tiktok/day1_video$SLOT/output"
+      - name: Publish prepared Instagram container
+        if: env.ACTION == 'instagram'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tiktok/publishing/run.py instagram --slot "$SLOT"
+      - name: Verify all nine daily publishing outcomes
+        if: env.ACTION == 'reconcile'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tiktok/publishing/run.py reconcile
+      - uses: actions/upload-artifact@v4
+        if: always() && env.ACTION == 'stage'
+        with:
+          name: native-slot-${{ needs.route.outputs.slot }}-${{ github.run_id }}
+          path: tiktok/day1_video${{ needs.route.outputs.slot }}/output/
+          if-no-files-found: warn
+          retention-days: 7
