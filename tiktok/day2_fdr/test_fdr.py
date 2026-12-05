@@ -1,7 +1,10 @@
 import unittest
 from build import ranked,select_players,scripts
 from source_style import metric_band,metric_text
-from produce import allocate, page_for, TOTAL, BOARD_END, W
+from produce import allocate, page_for, TOTAL, BOARD_END, W, board, card
+from PIL import Image
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from datetime import datetime,timezone
 
 def fixture():
@@ -37,6 +40,20 @@ class TestFdr(unittest.TestCase):
         self.assertEqual(sum(frames),TOTAL)
         self.assertTrue(all(f>=4.7*30-1 for f in frames))
         with self.assertRaises(ValueError):allocate([181])
+    def test_both_native_pages_and_card_geometry(self):
+        g=ranked(fixture(),list(range(15,23)))
+        ep={'weeks':list(range(15,23)),'teams':g,'gameweek':15}
+        with TemporaryDirectory() as root:
+            p=Path(root)/'badge.png';Image.new('RGBA',(100,100),'#5ce4ff').save(p)
+            crests={t['id']:p for t in g}
+            base=Image.new('RGB',(1080,1920),'#051126')
+            for s in ({'page':0},{'page':1},{'team':20,'next':True}):
+                image=board(ep,s,base,crests)
+                self.assertEqual(image.size,(1080,1920))
+            player=dict(id=123,name='Fixture Player',position='MID',price=7.5,next_xpts=5.12,next_xmins=85,ownership=20)
+            image=card(ep,player,{'123':{'photo':p,'crest':p}})
+            self.assertEqual(image.size,(410,650))
+            self.assertEqual(image.mode,'RGBA')
     def test_invalid_source_not_silently_repaired(self):
         p=fixture();p['rows'][0]['cs_probability']=1.1
         with self.assertRaises(ValueError):ranked(p,list(range(15,23)))
