@@ -1,0 +1,128 @@
+name: One-time FDR recovery - December 5 2026
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fdr-recovery-2026-12-05.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: saturday-fdr-production
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'mukundacity-glitch/FPL-SHORTS-1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - name: Check one-time recovery window
+        run: |
+          python - <<'PY'
+          from datetime import datetime,timezone
+          due=datetime(2026,12,6,0,0,tzinfo=timezone.utc)
+          remaining=(due-datetime.now(timezone.utc)).total_seconds()
+          if not 180<remaining<1200: raise SystemExit('One-time 7 PM Eastern window closed; no publication')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: saturday-fdr-preview-47563506921
+          run-id: 47563506921
+          github-token: ${{ github.token }}
+          path: recovery-artifact
+      - run: |
+          command -v ffprobe
+          python -m pip install requests==2.32.5
+      - name: Validate and recover only the original Saturday FDR edition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: |
+          python -u - <<'PY'
+          import os,sys,time
+          from datetime import datetime,timedelta,timezone
+          from pathlib import Path
+          sys.path.insert(0,'tiktok/day2_fdr')
+          from publish_fdr import package,identity,description,validate_fresh
+          from native import Buffer,Instagram,NY,CHANNELS,timestamp
+          from run import State,check_rights,verify_connections
+          def now():return datetime.now(timezone.utc)
+          due=datetime(2026,12,6,0,0,tzinfo=timezone.utc).astimezone(NY)
+          old_due=due-timedelta(hours=1)
+          if not timedelta(minutes=3)<due-now()<timedelta(minutes=20):raise ValueError('Recovery window closed')
+          check_rights()
+          videos=list(Path('recovery-artifact').rglob('FPL_VORTEX_Saturday_FDR.mp4'))
+          if len(videos)!=1:raise ValueError('Expected exactly one verified FDR video')
+          ep,video=package(videos[0].parent,due,now())
+          verify_connections()
+          state=State();key=identity(due);prefix=str(due.date())+'-fdr'
+          copy=description(ep,key);marker='Edition: '+key[:24]
+          b=Buffer(os.environ['BUFFER_API_KEY']);ig=Instagram(os.environ['META_PAGE_ACCESS_TOKEN'])
+          asset=None;errors=[]
+          def upload():
+              global asset
+              if asset is None:asset=b.upload(video)
+              return asset
+          for platform in CHANNELS:
+              try:
+                  prior=b.existing(platform,old_due,key)
+                  if prior and marker in (prior.get('text') or ''):
+                      if prior['status'] not in ('scheduled','sending','sent','buffer'):raise ValueError('Original edition unresolved')
+                      print(platform,'original edition preserved',prior['id']);continue
+                  existing=b.existing(platform,due,key)
+                  if existing:
+                      if marker not in (existing.get('text') or '') or existing['status'] not in ('scheduled','sending','sent','buffer'):raise ValueError('Occupied recovery slot')
+                      print(platform,'already accepted',existing['id']);continue
+                  intent=prefix+'-'+platform+'-intent'
+                  if state.read(intent):raise ValueError('Prior unresolved send intent')
+                  a=upload()
+                  if now()>=due-timedelta(minutes=2):raise ValueError('Recovery submission cutoff passed')
+                  validate_fresh(ep,due,now())
+                  state.write(intent,{'edition':key,'asset_id':a['id'],'due':due.isoformat(),'recovery':True})
+                  post=b.schedule(platform,due,key,copy,a)
+                  verified=b.existing(platform,due,key)
+                  if not verified or verified['id']!=post['id'] or marker not in (verified.get('text') or '') or verified['status'] not in ('scheduled','sending','sent','buffer'):raise ValueError('Buffer acceptance uncertain')
+                  state.write(prefix+'-'+platform+'-result',{'edition':key,'id':post['id'],'status':verified['status']})
+                  print(platform,'scheduled at 7 PM Eastern',post['id'])
+              except Exception as exc:
+                  errors.append(platform+': '+type(exc).__name__)
+                  print('::error::'+errors[-1])
+          try:
+              if not ig.find(key):
+                  rec=state.read(prefix+'-instagram-container')
+                  if not rec:
+                      intent=prefix+'-instagram-prepare-intent'
+                      if state.read(intent):raise ValueError('Prior Instagram intent unresolved')
+                      a=upload()
+                      if now()>=due-timedelta(minutes=2):raise ValueError('Recovery preparation cutoff passed')
+                      state.write(intent,{'edition':key,'asset_id':a['id'],'recovery':True})
+                      container=ig.prepare(a['source'],copy)
+                      summary={k:ep[k] for k in ('source_as_of','source_snapshot_at','model_computed_at','model_retrieved_at','deadline','weeks','gameweek')}
+                      rec={'id':container,'edition':key,'episode':summary}
+                      state.write(prefix+'-instagram-container',rec)
+                  if rec['edition']!=key:raise ValueError('Wrong Instagram container')
+                  remaining=(due-now()).total_seconds()
+                  if remaining>0:time.sleep(remaining)
+                  if not due<=now()<=due+timedelta(minutes=15):raise ValueError('Instagram recovery window closed')
+                  validate_fresh(rec['episode'],now(),now())
+                  if not ig.find(key):
+                      intent=prefix+'-instagram-publish-intent'
+                      if state.read(intent):raise ValueError('Unresolved Instagram publish intent')
+                      if ig.status(rec['id'])!='FINISHED':raise ValueError('Container not ready')
+                      state.write(intent,{'edition':key,'container':rec['id'],'recovery':True})
+                      p=ig.publish(rec['id'],key)
+                      state.write(prefix+'-instagram-result',{'edition':key,'id':p['id']})
+                      print('Instagram FDR published',p['id'])
+          except Exception as exc:
+              errors.append('instagram: '+type(exc).__name__)
+              print('::error::'+errors[-1])
+          if errors:raise RuntimeError('; '.join(errors))
+          PY
