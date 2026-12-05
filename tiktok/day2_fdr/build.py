@@ -1,5 +1,6 @@
 """Build Saturday FDR episode using untouched VORTEX team and player forecasts."""
 import hashlib
+import gzip
 import json
 import math
 import sys
@@ -114,6 +115,41 @@ def scripts(groups,targets,picks,weeks):
     if len({s['speech'] for s in scenes})!=len(scenes):raise ValueError('Repeated narration segment')
     return scenes
 
+def fetch_horizon(gw, upcoming, snap, now, session):
+    """Use the original multi-GW archive, even during a gameweek turnover.
+    No point/minute forecast is regenerated or inferred from another round.
+    """
+    try:
+        return fetch_model(gw,now,session)
+    except ValueError:
+        # An archive for the immediately preceding GW also contains up to ten
+        # explicitly forecast gameweeks. The exact future-round row is required.
+        repo='mukudahal/FPLVORTEX'
+        api=f'https://api.github.com/repos/{repo}'
+        r=session.get(api+'/commits/main',timeout=(10,45));r.raise_for_status()
+        commit=r.json()['sha']
+        r=session.get(api+'/git/trees/'+commit,params={'recursive':'1'},timeout=(10,45));r.raise_for_status()
+        tree=r.json()
+        if tree.get('truncated'):raise ValueError('Incomplete forecast tree')
+        files=[p['path'] for p in tree['tree'] if p['path'].startswith('data/forecast-archive/') and f'/gw{gw-1}/' in p['path'] and p['path'].endswith('.json.gz') and not p['path'].endswith('.outcome.json.gz')]
+        for path in sorted(files,reverse=True):
+            url=f'https://raw.githubusercontent.com/{repo}/{commit}/{path}'
+            r=session.get(url,timeout=(10,45));r.raise_for_status()
+            m=json.loads(gzip.decompress(r.content))
+            try:
+                fresh(m['computedAt'],now);fresh(m['retrievedAt'],now)
+                if m['source']!='prospective-only' or m['targetGw']!=gw-1:continue
+                event=next(e for e in m['snapshot']['gameweeks'] if e['id']==gw)
+                if instant(event['deadlineTime'])!=instant(upcoming['deadline_time']):continue
+                before={(x['id'],x['teamH'],x['teamA']) for x in m['snapshot']['fixtures'] if x['event']==gw}
+                current={(x['id'],x['team_h'],x['team_a']) for x in snap['fixtures'] if x['event']==gw}
+                if not current or before!=current:continue
+                if not any(any(v['gw']==gw for v in row['gameweeks']) for row in m['predictions']):continue
+            except (ValueError,KeyError,StopIteration):
+                continue
+            return m,dict(repository=repo,commit=commit,path=path,url=url,sha256=hashlib.sha256(r.content).hexdigest(),archive_target_gw=m['targetGw'],forecast_for_gw=gw,forecast_deadline=upcoming['deadline_time'])
+        raise ValueError(f'No fresh original forecast covering GW{gw}; skip publication')
+
 def build(report,now=None):
     now=now or datetime.now(timezone.utc)
     payload,digest=read_forecasts(report,now)
@@ -135,11 +171,11 @@ def build(report,now=None):
     ids=[x['id'] for x in next_groups[:5]]
     if len(ids)!=5:raise ValueError('Five upcoming clubs required')
     targets=[next(t for t in groups if t['id']==tid) for tid in ids]
-    with requests.Session() as session:model,receipt=fetch_model(gw,now,session)
-    if model['targetGw']!=gw or instant(model['deadlineAt'])!=instant(upcoming['deadline_time']):raise ValueError('Player model target/deadline mismatch')
+    with requests.Session() as session:model,receipt=fetch_horizon(gw,upcoming,snap,now,session)
+    if model['targetGw']==gw and instant(model['deadlineAt'])!=instant(upcoming['deadline_time']):raise ValueError('Player model target/deadline mismatch')
     picks=select_players(model,b,gw,targets)
     players={str(p['id']):p for rows in picks.values() for p in rows}
     scenes=scripts(groups,targets,picks,weeks)
     return {'weeks':weeks,'gameweek':gw,'deadline':upcoming['deadline_time'],'teams':groups,'players':players,'scenes':scenes,
             'next_targets':ids,'source_sha256':digest,'source_model':payload['selected_model'],'source_as_of':payload['as_of_utc'],
-            'player_model_receipt':receipt,'bootstrap_names':{'elements':[p for p in b['elements'] if str(p['id']) in players],'teams':b['teams']}}
+            'player_model_receipt':receipt,'source_snapshot_at':snap['retrieved_at'],'model_computed_at':model['computedAt'],'model_retrieved_at':model['retrievedAt'],'bootstrap_names':{'elements':[p for p in b['elements'] if str(p['id']) in players],'teams':b['teams']}}
