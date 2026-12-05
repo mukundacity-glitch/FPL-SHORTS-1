@@ -4,10 +4,7 @@ on:
     paths:
       - 'tiktok/publishing/**'
       - '.github/workflows/native-publishing.yml'
-  schedule:
-    - cron: '15 9,10,15,16,20,21 * * *'
-    - cron: '0 0,13,14,18,19,23 * * *'
-    - cron: '30 0,1 * * *'
+  # Existing legacy hourly schedule remains in Telegram-Bot until parity and cutover are verified.
   workflow_dispatch:
     inputs:
       action:
@@ -80,7 +77,7 @@ jobs:
           retention-days: 14
   route:
     needs: test
-    if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true' && vars.LEGACY_TIKTOK_CUTOVER_VERIFIED == 'true' && github.ref == 'refs/heads/main'
+    if: ${{ false }} # Proposed daily-slot routing retired; do not activate until legacy cadence is wired
     runs-on: ubuntu-latest
     outputs:
       slot: ${{ steps.route.outputs.slot }}
