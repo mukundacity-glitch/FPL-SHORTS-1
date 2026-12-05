@@ -132,6 +132,15 @@ jobs:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: python tiktok/publishing/run.py check
+      - name: Check private source archive access (read-only)
+        env:
+          GH_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN || github.token }}
+        run: |
+          if gh api repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz --jq '.sha' >/dev/null 2>&1; then
+            echo "Private archive read access verified"
+          else
+            echo "::warning::Private archive inaccessible. Configure FPL_DATA_READ_TOKEN with Contents: Read access to MY-FPL-DATA."
+          fi
       - name: Report media rights configuration without changing it
         env:
           MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
@@ -170,6 +179,7 @@ jobs:
         if: env.ACTION == 'stage'
         env:
           GH_TOKEN: ${{ github.token }}
+          FPL_DATA_READ_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -178,7 +188,10 @@ jobs:
           python -m pip install -r requirements.txt
           python -m unittest -v
           if [[ "$SLOT" != 1 ]]; then
-            curl --fail --silent --show-error --location --retry 3 --max-time 180 'https://raw.githubusercontent.com/mukundacity-glitch/MY-FPL-DATA/main/independent_data/archive/latest.json.gz' -o sources/owned_archive.json.gz.tmp
+            if ! GH_TOKEN="${FPL_DATA_READ_TOKEN:-$GH_TOKEN}" gh api -H 'Accept: application/vnd.github.raw+json' repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz > sources/owned_archive.json.gz.tmp; then
+              echo "::error::Cannot read private MY-FPL-DATA archive. Configure FPL_DATA_READ_TOKEN (Contents: Read)."
+              exit 1
+            fi
             gzip -t sources/owned_archive.json.gz.tmp
             mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
           fi
