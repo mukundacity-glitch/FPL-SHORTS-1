@@ -44,6 +44,40 @@ jobs:
             python tiktok/publishing/wc_fh_report.py "$RUNNER_TEMP/wc-fh-reports.zip" --chip "$chip" --gameweek 14 --output "$RUNNER_TEMP/$chip-plan.json"
           done
           echo 'Original Free Hit and Wildcard projections and starting XIs reconciled; no posts or uploads.'
+  portrait-preview:
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'github-native-publishing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: python -m pip install 'Pillow>=11,<13' 'requests>=2.32,<3' 'edge-tts>=7,<8'
+      - name: Read-only original WC-FH archived report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST/actions/artifacts/15636368580/zip > "$RUNNER_TEMP/wc-fh-reports.zip"
+      - name: Render native portrait previews with official player photos and measured narration
+        run: |
+          set -euo pipefail
+          for chip in free_hit wildcard; do
+            python tiktok/publishing/wc_fh_preview.py "$RUNNER_TEMP/wc-fh-reports.zip" --chip "$chip" --gameweek 14 --output "$RUNNER_TEMP/wc-fh-preview/$chip"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wc-fh-native-preview-${{ github.run_id }}
+          path: ${{ runner.temp }}/wc-fh-preview/
+          if-no-files-found: warn
+          retention-days: 14
   route:
     needs: test
     if: github.event_name == 'schedule' && vars.NATIVE_PUBLISHING_ENABLED == 'true' && vars.LEGACY_TIKTOK_CUTOVER_VERIFIED == 'true' && github.ref == 'refs/heads/main'
