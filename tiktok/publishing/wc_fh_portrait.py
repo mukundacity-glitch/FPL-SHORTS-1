@@ -60,6 +60,23 @@ def fit(d, xy, text, size, width, fill=WHITE, anchor="lt"):
         raise ValueError("Text overflow: "+text)
     d.text(xy,text,font=font(size),fill=fill,anchor=anchor)
 
+def fit_name(d, cx, y, value, width):
+    """Keep full names in at most two centered lines."""
+    value=str(value)
+    for size in range(26,17,-1):
+        ft=font(size)
+        if d.textlength(value,font=ft)<=width:
+            d.text((cx,y),value,font=ft,fill=WHITE,anchor="mt")
+            return
+        words=value.split()
+        for i in range(1,len(words)):
+            a,b=" ".join(words[:i])," ".join(words[i:])
+            if max(d.textlength(a,font=ft),d.textlength(b,font=ft))<=width:
+                d.text((cx,y),a,font=ft,fill=WHITE,anchor="mt")
+                d.text((cx,y+size+1),b,font=ft,fill=WHITE,anchor="mt")
+                return
+    raise ValueError("Full player name does not fit: "+value)
+
 def base(title, subtitle, chip, gw):
     im=Image.new("RGB",(W,H),"#081323")
     d=ImageDraw.Draw(im)
@@ -100,15 +117,15 @@ def pitch(plan, lineup, byid, assets=None):
             width=min(152,(x1-x0)/len(group)-6)
             photo(im,assets,p["id"],(int(cx-54),y,108,100))
             tag=" (C)" if p["id"]==lineup["captain_id"] else " (VC)" if p["id"]==lineup["vice_captain_id"] else ""
-            fit(d,(cx,y+104),p["name"]+tag,27,width,WHITE,"mt")
-            fit(d,(cx,y+142),f"{points(p,gw):.1f} xPts",24,width,GOLD,"mt")
+            fit_name(d,cx,y+100,p["name"]+tag,width)
+            fit(d,(cx,y+157),f"{points(p,gw):.1f} xPts",23,width,GOLD,"mt")
     ids={p["id"] for p in lineup["starting_xi"]}
     bench=[p for p in plan["players"] if p["id"] not in ids]
     fit(d,(104,1290),"BENCH",25,750,MINT)
     for i,p in enumerate(bench):
         cx=190+i*196
-        fit(d,(cx,1340),p["name"],24,182,WHITE,"mt")
-        fit(d,(cx,1382),p["club"],22,182,MUTED,"mt")
+        fit_name(d,cx,1330,p["name"],182)
+        fit(d,(cx,1392),p["club"],22,182,MUTED,"mt")
     fit(d,(104,1460),f"Expected points incl. captain: {lineup['captain_adjusted_xpts']:.1f}",34,780,GOLD)
     return im
 
