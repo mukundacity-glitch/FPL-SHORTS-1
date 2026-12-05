@@ -1,0 +1,130 @@
+name: Post 37 - Sunday Most Bought
+on:
+  pull_request:
+    paths:
+      - 'shorts/post_37/**'
+      - '.github/workflows/post-37-most-bought.yml'
+  workflow_dispatch:
+  schedule:
+    # Stage at 10:00 New York; publish Instagram at 13:00 New York.
+    # Both UTC possibilities are declared; the local-time gate selects one.
+    - cron: '0 14,15 * * 0'
+    - cron: '0 17,18 * * 0'
+permissions:
+  contents: read
+concurrency:
+  group: post-37-most-bought
+  cancel-in-progress: false
+jobs:
+  render:
+    if: github.event_name != 'schedule' || github.event.schedule == '0 14,15 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          allowed=os.environ['EVENT']!='schedule' or (t.weekday()==6 and t.hour==10)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:print('allowed='+str(allowed).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - name: Install existing portrait dependencies
+        if: steps.clock.outputs.allowed == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Regression tests
+        if: steps.clock.outputs.allowed == 'true'
+        working-directory: shorts/post_37
+        run: python -m unittest -v
+      - name: Render all five real-data player cards
+        if: steps.clock.outputs.allowed == 'true'
+        run: python -u shorts/post_37/produce.py
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.clock.outputs.allowed == 'true'
+        with:
+          name: post-37-most-bought-${{ github.run_id }}
+          path: |
+            shorts/post_37/output/FPL_VORTEX_Post37.mp4
+            shorts/post_37/output/episode.json
+            shorts/post_37/output/audit.json
+          if-no-files-found: warn
+          retention-days: 14
+    outputs:
+      allowed: ${{ steps.clock.outputs.allowed }}
+  stage:
+    needs: render
+    if: needs.render.outputs.allowed == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: post-37-most-bought-${{ github.run_id }}
+          path: shorts/post_37/output
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python -m pip install requests==2.32.5
+      - name: Stage verified Sunday 13:00 Eastern posts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python shorts/post_37/publish.py stage
+  instagram:
+    if: github.event_name == 'schedule' && github.event.schedule == '0 17,18 * * 0' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - id: clock
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          t=datetime.now(ZoneInfo('America/New_York'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:print('allowed='+str(t.weekday()==6 and t.hour==13 and t.minute<=15).lower(),file=f)
+          PY
+      - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.clock.outputs.allowed == 'true'
+        with:
+          python-version: '3.11'
+      - if: steps.clock.outputs.allowed == 'true'
+        run: python -m pip install requests==2.32.5
+      - name: Publish prepared Instagram reel
+        if: steps.clock.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python shorts/post_37/publish.py instagram
