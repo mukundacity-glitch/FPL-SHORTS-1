@@ -14,15 +14,15 @@ jobs:
   recover:
     if: github.repository == 'mukundacity-glitch/FPL-SHORTS-1' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 28
+    timeout-minutes: 75
     steps:
       - name: Check one-time recovery window
         run: |
           python - <<'PY'
           from datetime import datetime,timezone
-          due=datetime(2026,12,6,0,0,tzinfo=timezone.utc)
+          due=datetime(2026,12,6,1,0,tzinfo=timezone.utc)
           remaining=(due-datetime.now(timezone.utc)).total_seconds()
-          if not 180<remaining<1200: raise SystemExit('One-time 7 PM Eastern window closed; no publication')
+          if not 180<remaining<3600: raise SystemExit('One-time 8 PM Eastern window closed; no publication')
           PY
       - uses: actions/checkout@v4
         with:
@@ -49,17 +49,17 @@ jobs:
           MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
         run: |
           python -u - <<'PY'
-          import os,sys,time
+          import os,sys,time,base64
           from datetime import datetime,timedelta,timezone
           from pathlib import Path
           sys.path.insert(0,'tiktok/day2_fdr')
           from publish_fdr import package,identity,description,validate_fresh
-          from native import Buffer,Instagram,NY,CHANNELS,timestamp
+          from native import Buffer,Instagram,NY,CHANNELS,timestamp,ORG
           from run import State,check_rights,verify_connections
           def now():return datetime.now(timezone.utc)
-          due=datetime(2026,12,6,0,0,tzinfo=timezone.utc).astimezone(NY)
-          old_due=due-timedelta(hours=1)
-          if not timedelta(minutes=3)<due-now()<timedelta(minutes=20):raise ValueError('Recovery window closed')
+          due=datetime(2026,12,6,1,0,tzinfo=timezone.utc).astimezone(NY)
+          old_due=due-timedelta(hours=2)
+          if not timedelta(minutes=3)<due-now()<timedelta(minutes=60):raise ValueError('Recovery window closed')
           check_rights()
           videos=list(Path('recovery-artifact').rglob('FPL_VORTEX_Saturday_FDR.mp4'))
           if len(videos)!=1:raise ValueError('Expected exactly one verified FDR video')
@@ -68,10 +68,25 @@ jobs:
           state=State();key=identity(due);prefix=str(due.date())+'-fdr'
           copy=description(ep,key);marker='Edition: '+key[:24]
           b=Buffer(os.environ['BUFFER_API_KEY']);ig=Instagram(os.environ['META_PAGE_ACCESS_TOKEN'])
-          asset=None;errors=[]
+          asset=None;errors=[];upload_attempted=False
           def upload():
-              global asset
-              if asset is None:asset=b.upload(video)
+              global asset,upload_attempted
+              if asset is not None:return asset
+              if upload_attempted:raise RuntimeError('Prior media upload failed; no blind retry')
+              upload_attempted=True
+              size=video.stat().st_size
+              if not 0<size<=100*1024**2:raise RuntimeError('Recovery artifact exceeds single upload limit')
+              enc=lambda value:base64.b64encode(value.encode()).decode()
+              headers={'Tus-Resumable':'1.0.0','Upload-Length':str(size),'Content-Type':'application/offset+octet-stream','Upload-Metadata':f'filename {enc(video.name)},organizationId {enc(ORG)}'}
+              with video.open('rb') as stream:
+                  response=b.s.post('https://uploads.buffer.com/uploads',headers=headers,data=stream,timeout=(20,300),allow_redirects=False)
+              print('Buffer media upload HTTP status:',response.status_code)
+              if response.status_code==403:raise RuntimeError('Buffer upload HTTP 403: check assets:write permission and organization access')
+              if response.status_code not in (200,201):raise RuntimeError(f'Buffer upload HTTP {response.status_code}')
+              result=response.json()
+              if result.get('status')!='ready' or result.get('type')!='video' or not result.get('id') or not result.get('source'):raise RuntimeError('Buffer did not return ready video asset')
+              asset=result
+              print('Verified ready Buffer video asset')
               return asset
           for platform in CHANNELS:
               try:
@@ -93,9 +108,9 @@ jobs:
                   verified=b.existing(platform,due,key)
                   if not verified or verified['id']!=post['id'] or marker not in (verified.get('text') or '') or verified['status'] not in ('scheduled','sending','sent','buffer'):raise ValueError('Buffer acceptance uncertain')
                   state.write(prefix+'-'+platform+'-result',{'edition':key,'id':post['id'],'status':verified['status']})
-                  print(platform,'scheduled at 7 PM Eastern',post['id'])
+                  print(platform,'scheduled at 8 PM Eastern',post['id'])
               except Exception as exc:
-                  errors.append(platform+': '+type(exc).__name__)
+                  errors.append(platform+': '+type(exc).__name__+': '+str(exc) if isinstance(exc,(ValueError,RuntimeError)) else platform+': '+type(exc).__name__)
                   print('::error::'+errors[-1])
           try:
               if not ig.find(key):
@@ -124,7 +139,7 @@ jobs:
                       state.write(prefix+'-instagram-result',{'edition':key,'id':p['id']})
                       print('Instagram FDR published',p['id'])
           except Exception as exc:
-              errors.append('instagram: '+type(exc).__name__)
+              errors.append('instagram: '+type(exc).__name__+': '+str(exc) if isinstance(exc,(ValueError,RuntimeError)) else 'instagram: '+type(exc).__name__)
               print('::error::'+errors[-1])
           if errors:raise RuntimeError('; '.join(errors))
           PY
