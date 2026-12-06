@@ -90,21 +90,20 @@ def select_players(model,official,gw,targets):
     return picks
 
 def scripts(groups,targets,picks,weeks):
-    # Keep every board, ranked club and player; concise narration while the
-    # complete source metrics remain visible. Never speed up the voice.
+    # Editorial polish only: same source values, same scene order, same picks.
     first,last=weeks[0],weeks[-1]
-    scenes=[{'page':0,'speech':f'Vortex fixtures, weeks {first} to {last}. Lower difficulty is better.'}]
+    scenes=[{'page':0,'speech':f'Welcome to Vortex. Here is the fixture outlook from gameweek {first} to {last}. The lower the difficulty, the more attractive the run.'}]
     for t in groups[:5]:
-        scenes.append({'team':t['id'],'speech':f"{t['name']}: difficulty {metric_text('fdr',t['fdr'])}."})
-    scenes.append({'page':1,'speech':'Tougher runs are shown here.'})
+        scenes.append({'team':t['id'],'speech':f"{t['name']} offer a favourable run, with an average difficulty of {metric_text('fdr',t['fdr'])}."})
+    scenes.append({'page':1,'speech':'Now the other end of the table. These clubs face more demanding schedules.'})
     for t in reversed(groups[-3:]):
-        scenes.append({'team':t['id'],'speech':f"{t['name']}: tough run, difficulty {metric_text('fdr',t['fdr'])}."})
-    scenes.append({'page':0,'speech':f'Five targets for gameweek {first}.'})
+        scenes.append({'team':t['id'],'speech':f"{t['name']} face a tougher run, averaging {metric_text('fdr',t['fdr'])} for fixture difficulty."})
+    scenes.append({'page':0,'speech':f'For gameweek {first}, these are the five clubs to focus on. Here are the player projections.'})
     for t in targets:
-        scenes.append({'team':t['id'],'next':True,'speech':f"Next-round target: {t['name']}. See the fixture forecast."})
+        scenes.append({'team':t['id'],'next':True,'speech':f"Next up, {t['name']}. Check the highlighted fixture, projected goals and clean sheet potential."})
         for p in picks[t['id']]:
-            scenes.append({'team':t['id'],'next':True,'player':p['id'],'speech':f"{p['name']}: {p['next_xpts']:.1f} expected points."})
-    scenes.append({'page':1,'speech':'Check team news. Forecasts are not guarantees.'})
+            scenes.append({'team':t['id'],'next':True,'player':p['id'],'speech':f"{p['name']} is projected for {p['next_xpts']:.1f} points from {p['next_xmins']:.0f} expected minutes."})
+    scenes.append({'page':1,'speech':'Use these projections alongside team news before the deadline. Forecasts are not guarantees.'})
     if len({s['speech'] for s in scenes})!=len(scenes):raise ValueError('Repeated narration segment')
     return scenes
 
