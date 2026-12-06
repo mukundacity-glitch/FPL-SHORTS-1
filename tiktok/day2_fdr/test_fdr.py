@@ -1,7 +1,8 @@
-import unittest
+import unittest, asyncio
+from unittest.mock import patch, AsyncMock
 from build import ranked,select_players,scripts
 from source_style import metric_band,metric_text
-from produce import allocate, page_for, TOTAL, BOARD_END, W, board, card
+from produce import allocate, page_for, TOTAL, BOARD_END, W, board, card, synth_fdr, VOICE, WC_FH_RYAN_PROFILE, RYAN_TEMPO, CARD_X, CARD_Y, CARD_W, CARD_H, PLAYER_BOARD_END
 from PIL import Image
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -54,6 +55,34 @@ class TestFdr(unittest.TestCase):
             image=card(ep,player,{'123':{'photo':p,'crest':p}})
             self.assertEqual(image.size,(410,650))
             self.assertEqual(image.mode,'RGBA')
+    def test_exact_wc_fh_fixture_profile_and_tempo(self):
+        before=dict(VOICE['fixed'])
+        self.assertEqual(VOICE['voice'],'en-GB-RyanNeural')
+        self.assertEqual(WC_FH_RYAN_PROFILE,{'rate':'+16%','pitch':'+4Hz','volume':'+0%'})
+        self.assertEqual(RYAN_TEMPO,1.1)
+        async def speech(scene,path,bootstrap):
+            self.assertEqual(VOICE['fixed'],WC_FH_RYAN_PROFILE)
+            path.write_bytes(b'test')
+            return [(1.1,.55,'Ryan')]
+        with TemporaryDirectory() as root, patch('produce.synth',side_effect=speech), patch('produce.run') as ffmpeg:
+            audio=Path(root)/'speech.mp3'
+            timings=asyncio.run(synth_fdr({'speech':'Ryan'},audio,{}))
+            self.assertEqual(timings,[(1.0,.5,'Ryan')])
+            self.assertIn('atempo=1.1',ffmpeg.call_args.args)
+            self.assertEqual(VOICE['fixed'],before)
+    def test_card_has_a_separate_animation_lane(self):
+        self.assertGreater(CARD_Y,PLAYER_BOARD_END)
+        self.assertLess(CARD_Y+CARD_H,1450)
+        self.assertGreaterEqual(CARD_X,0)
+        self.assertLessEqual(CARD_X+CARD_W,W)
+        g=ranked(fixture(),list(range(15,23)))
+        ep={'weeks':list(range(15,23)),'teams':g,'gameweek':15}
+        with TemporaryDirectory() as root:
+            p=Path(root)/'badge.png';Image.new('RGBA',(100,100),'#5ce4ff').save(p)
+            base=Image.new('RGB',(1080,1920),'#051126')
+            image=board(ep,{'team':20,'player':123,'next':True},base,{t['id']:p for t in g})
+            self.assertEqual(image.crop((0,CARD_Y,W,CARD_Y+CARD_H)).tobytes(),base.crop((0,CARD_Y,W,CARD_Y+CARD_H)).tobytes())
+            self.assertNotEqual(image.crop((30,360,BOARD_END,465)).tobytes(),base.crop((30,360,BOARD_END,465)).tobytes())
     def test_invalid_source_not_silently_repaired(self):
         p=fixture();p['rows'][0]['cs_probability']=1.1
         with self.assertRaises(ValueError):ranked(p,list(range(15,23)))
