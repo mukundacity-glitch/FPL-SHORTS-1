@@ -79,6 +79,14 @@ class Contract(unittest.TestCase):
         self.assertIsNone(partial_round(14,events,[final,dict(blank,event=16)],now))
         self.assertIsNone(partial_round(14,events,[final,dict(blank,kickoff_time=None)],now))
 
+    def test_chip_script_uses_current_official_team_identity(self):
+        meta={'gameweek':14,'cards':{k:{'pick':None} for k in a.CHIPS},
+              'targets':[{'gw':16,'club':'Bournemouth','opponent':'COV','total':16.7}]}
+        ep={'report':'friday-chips','meta':meta,'rows':4,'club_names':{'COV':'Coventry'}}
+        from tts_narration import prepare_tts
+        script=[s for _,s in chapters(ep)]; self.assertTrue(any('Coventry' in s for s in script))
+        self.assertTrue(all(prepare_tts(s)['validation_passed'] for s in script))
+
     def test_all_five_slots_both_seasons_and_keys(self):
         for month,thursday in ((12,10),(7,9)):
             keys=[]

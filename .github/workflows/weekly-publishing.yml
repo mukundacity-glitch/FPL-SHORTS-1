@@ -6,11 +6,11 @@ on:
       - 'shorts/weekly_reports/**'
       - '.github/workflows/weekly-publishing.yml'
   # Multiple independent opportunities. Route by actual Eastern time, not by cron identity.
-  # Friday UTC includes Thursday evening and its verification window.
+  # Friday UTC includes Thursday evening reconciliation and Friday staging/delivery.
   schedule:
     - cron: '17,47 * * * 1,2,3'
     - cron: '17,47 * * * 4'
-    - cron: '17,47 0-11 * * 5'
+    - cron: '17,47 * * * 5'
 permissions:
   contents: read
   actions: read
@@ -173,7 +173,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        report: [thursday-team-xg, thursday-defcon, thursday-game-state]
+        report: [thursday-team-xg, thursday-defcon, thursday-game-state, friday-chips]
     steps:
       - uses: actions/checkout@v4
         with:
