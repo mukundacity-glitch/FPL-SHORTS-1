@@ -1,0 +1,51 @@
+name: Tuesday 1 PM Points Against preview
+on:
+  pull_request:
+    paths:
+      - 'shorts/points_against/**'
+      - '.github/workflows/points-against-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install existing portrait renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Verify data, graphics and schedule contracts
+        working-directory: shorts/points_against
+        run: python -m unittest -v
+      - name: Generate actual graphics using current official season data
+        working-directory: shorts/points_against
+        run: python -u produce.py --graphics-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: points-against-graphics-${{ github.run_id }}
+          path: |
+            shorts/points_against/output/preview-*.png
+            shorts/points_against/output/episode.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify full animated 118-second episode
+        working-directory: shorts/points_against
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: points-against-video-${{ github.run_id }}
+          path: |
+            shorts/points_against/output/FPL_VORTEX_Points_Against.mp4
+            shorts/points_against/output/audit.json
+            shorts/points_against/output/episode.json
+          if-no-files-found: error
+          retention-days: 14
