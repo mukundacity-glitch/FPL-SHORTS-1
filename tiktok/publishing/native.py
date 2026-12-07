@@ -17,8 +17,8 @@ CHANNELS = {"tiktok": "6b10cff88541f09ecb280824", "facebook": "6b12b5f08541f09ec
 IG = "17841405904548002"
 PAGE = "873850552477666"
 MUSIC = "b6f9077c66637ba7d35caa0f454bef4916a0f21203e9885f078f50986d7abb43"
-HOURS = {"tiktok": (7, 13, 18), "facebook": (9, 14, 19), "instagram": (9, 14, 19)}
-FILES = ("day1_video1.mp4", "FPL_VORTEX_Day1_Post2_4K.mp4", "FPL_VORTEX_Day1_Post3_4K.mp4")
+HOURS = {"tiktok": (7, 13, 18, 7), "facebook": (9, 14, 19, 9), "instagram": (9, 14, 19, 9)}
+FILES = ("day1_video1.mp4", "FPL_VORTEX_Day1_Post2_4K.mp4", "FPL_VORTEX_Day1_Post3_4K.mp4", "FPL_VORTEX_Day2_Post1_4K.mp4")
 
 def timestamp(value):
     result = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -27,8 +27,10 @@ def timestamp(value):
     return result
 
 def slot_time(day, platform, slot):
-    if slot not in (1, 2, 3):
+    if slot not in (1, 2, 3, 4):
         raise ValueError("Unknown slot")
+    if slot == 4 and day.weekday() != 1:
+        raise ValueError("Transfer Watch is Tuesday only")
     return datetime.combine(day, datetime.min.time(), NY).replace(hour=HOURS[platform][slot-1])
 
 def require_fresh(episode, due, now):
@@ -50,6 +52,31 @@ def digest(path):
             h.update(chunk)
     return h.hexdigest()
 
+def require_transfer_fresh(episode, due, now):
+    require_fresh(episode, due, now)
+    price_at = timestamp(episode["price_source_updated_at"])
+    captured = timestamp(episode["source_snapshot_at"])
+    # Preserve original price-clock tolerance at collection and never post
+    # the prior price projection after its own update deadline.
+    if price_at > now or not -timedelta(minutes=2) <= captured-price_at <= timedelta(minutes=45):
+        raise ValueError("Stale or future official price clock")
+    if due >= timestamp(episode["price_update_at"]):
+        raise ValueError("Price projection deadline passed")
+
+def validate_transfer_package(episode, audit):
+    slides = episode["slides"]
+    groups = [r["kind"] for r in slides]
+    if groups != ["buy"]*4+["sell"]*4+["hold"]*4 or len({r["id"] for r in slides}) != 12:
+        raise ValueError("Incomplete original twelve-player transfer report")
+    if audit["groups"] != {"buy":4,"sell":4,"hold":4}:
+        raise ValueError("Transfer group audit mismatch")
+    if not all(str(r["id"]) in episode["players"] for r in slides):
+        raise ValueError("Missing verified player")
+    if not all(r.get("price_target") is not None and 50 <= abs(r["price_target"]) <= 70 for r in slides if r["kind"]=="hold"):
+        raise ValueError("Invalid official price target")
+    if not 0 < audit["seconds"] <= 120 or not audit.get("frames"):
+        raise ValueError("Transfer video duration audit mismatch")
+
 def load_package(root, slot, due, now, probe=True):
     root = Path(root)
     candidates = list(root.rglob(FILES[slot-1]))
@@ -62,6 +89,9 @@ def load_package(root, slot, due, now, probe=True):
     audit = read("verification.json" if slot == 2 else "audit.json")
     social = read("post.json" if slot == 2 else "social.json")
     require_fresh(episode, due, now)
+    if slot == 4:
+        require_transfer_fresh(episode, due, now)
+        validate_transfer_package(episode, audit)
     if slot == 3 and not audit.get("publish_ready"):
         raise ValueError("Evening report failed its production gate")
     if audit["music_sha256"] != MUSIC or digest(video) != audit["video_sha256"]:
@@ -72,7 +102,7 @@ def load_package(root, slot, due, now, probe=True):
         seconds = float(data["format"]["duration"])
         if (v["width"], v["height"], v["r_frame_rate"], v["codec_name"]) != (2160, 3840, "30/1", "h264"):
             raise ValueError("Video format mismatch")
-        if not (0 < seconds <= 70 if slot == 2 else abs(seconds - 90) < .2):
+        if not (0 < seconds <= 120 if slot == 4 else 0 < seconds <= 70 if slot == 2 else abs(seconds - 90) < .2):
             raise ValueError("Video duration mismatch")
         if not any(s["codec_type"] == "audio" for s in data["streams"]):
             raise ValueError("Missing audio")
@@ -89,9 +119,9 @@ def caption(social, platform, slot, key):
     body = re.sub(r"(?<!\w)#[\w]+", "", source).strip()
     # Preserve source facts and caveats; vary the framing by destination.
     question = {
-        "facebook": ("Which player is on your watchlist?", "Which metric drives your next transfer?", "Which scouting profile stands out?"),
-        "instagram": ("Save this before your next transfer.", "Save this data breakdown for your team review.", "Save this scouting shortlist."),
-        "tiktok": ("Who is on your watchlist?", "Which stat matters most?", "Who would you scout?")
+        "facebook": ("Which player is on your watchlist?", "Which metric drives your next transfer?", "Which scouting profile stands out?", "Who would you buy, sell or hold?"),
+        "instagram": ("Save this before your next transfer.", "Save this data breakdown for your team review.", "Save this scouting shortlist.", "Save this transfer watch before the next deadline."),
+        "tiktok": ("Who is on your watchlist?", "Which stat matters most?", "Who would you scout?", "Buy, sell or hold?")
     }[platform][slot-1]
     result = f"{body}\n\n{question} AI-assisted video.\nEdition: {key[:24]}\n" + " ".join(tags)
     if len(result) > 2200 or not tags:

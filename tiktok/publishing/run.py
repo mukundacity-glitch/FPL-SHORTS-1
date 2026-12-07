@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
-from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, slot_time
+from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, require_transfer_fresh, slot_time
 
 def now():
     return datetime.now(timezone.utc)
@@ -51,6 +51,8 @@ def stage(slot, root):
     safe_episode={k:episode[k] for k in ("gameweek","next_gameweek","source_snapshot_at","model_computed_at","model_retrieved_at")}
     if episode.get("deadline"):
         safe_episode["deadline"]=episode["deadline"]
+    if slot == 4:
+        safe_episode.update({k:episode[k] for k in ("price_source_updated_at","price_update_at")})
     asset=None
     errors=[]
     def get_asset():
@@ -109,6 +111,8 @@ def publish_instagram(slot):
     if not receipt:
         raise ValueError("No prepared Instagram container")
     require_fresh(receipt["episode"],instant,instant)
+    if slot == 4:
+        require_transfer_fresh(receipt["episode"],instant,instant)
     ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
     ig.verify()
     existing=ig.find(receipt["edition"])
@@ -178,7 +182,7 @@ def verify_connections():
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("command",choices=["stage","instagram","check","reconcile"])
-    p.add_argument("--slot",type=int,choices=[1,2,3])
+    p.add_argument("--slot",type=int,choices=[1,2,3,4])
     p.add_argument("--root",type=Path)
     a=p.parse_args()
     if a.command=="check":

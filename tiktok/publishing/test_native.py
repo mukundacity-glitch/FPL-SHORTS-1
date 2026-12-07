@@ -15,6 +15,35 @@ class Contracts(unittest.TestCase):
             self.assertEqual(summer.hour,expected)
             self.assertNotEqual(winter.utcoffset(),summer.utcoffset())
 
+    def test_tuesday_transfer_schedule(self):
+        for platform, hour in (("tiktok",7),("facebook",9),("instagram",9)):
+            for day in (date(2026,12,8),date(2027,7,6)):
+                self.assertEqual(slot_time(day,platform,4).hour,hour)
+            with self.assertRaisesRegex(ValueError,"Tuesday"):
+                slot_time(date(2026,12,5),platform,4)
+
+    def test_transfer_package_and_price_freshness(self):
+        from native import require_transfer_fresh, validate_transfer_package
+        now=datetime(2026,12,8,9,tzinfo=timezone.utc)
+        due=now+timedelta(hours=5)
+        ep={k:now.isoformat() for k in ("source_snapshot_at","model_computed_at","model_retrieved_at","price_source_updated_at")}
+        ep.update(gameweek=14,next_gameweek=15,deadline=(due+timedelta(days=1)).isoformat(),
+                  price_update_at=(due+timedelta(hours=8)).isoformat(),
+                  slides=[{"kind":kind,"id":i,"price_target":60 if kind=="hold" else None} for i,kind in enumerate(["buy"]*4+["sell"]*4+["hold"]*4,1)],
+                  players={str(i):{} for i in range(1,13)})
+        audit={"groups":{"buy":4,"sell":4,"hold":4},"seconds":100,"frames":3000}
+        require_transfer_fresh(ep,due,now)
+        validate_transfer_package(ep,audit)
+        with self.assertRaisesRegex(ValueError,"deadline"):
+            require_transfer_fresh(dict(ep,price_update_at=due.isoformat()),due,now)
+        with self.assertRaisesRegex(ValueError,"price clock"):
+            require_transfer_fresh(dict(ep,price_source_updated_at=(now-timedelta(hours=1)).isoformat()),due,now)
+        with self.assertRaisesRegex(ValueError,"twelve-player"):
+            validate_transfer_package(dict(ep,slides=ep["slides"][:-1]),audit)
+        with self.assertRaisesRegex(ValueError,"price target"):
+            validate_transfer_package(dict(ep,slides=ep["slides"][:-1]+[dict(ep["slides"][-1],price_target=80)]),audit)
+        self.assertIn("Edition: ",caption({"title":"Transfer Watch","text":"Price target progress is not probability. #FPL"},"tiktok",4,"a"*64))
+
     def test_stale_at_publication_not_generation(self):
         now=datetime(2027,1,1,10,tzinfo=timezone.utc)
         episode={k:(now-timedelta(hours=23)).isoformat() for k in ("source_snapshot_at","model_computed_at","model_retrieved_at")}

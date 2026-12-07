@@ -27,13 +27,14 @@ class Report:
         return timedelta(minutes=45 if self.slot else 25)
 
 REPORTS = (
-    Report("friday-1",4,(7,9,9),"slot1","tiktok/day1_video1","tiktok/publishing/run.py",1),
-    Report("friday-2",4,(13,14,14),"slot2","tiktok/day1_video2","tiktok/publishing/run.py",2),
-    Report("friday-3",4,(18,19,19),"slot3","tiktok/day1_video3","tiktok/publishing/run.py",3),
-    Report("saturday-fdr",5,(18,18,18),"fdr","tiktok/day2_fdr","tiktok/day2_fdr/publish_fdr.py"),
-    Report("sunday-watch",6,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
-    Report("sunday-post37",6,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
-    Report("sunday-post01",6,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
+    Report("friday-1",0,(7,9,9),"slot1","tiktok/day1_video1","tiktok/publishing/run.py",1),
+    Report("friday-2",0,(13,14,14),"slot2","tiktok/day1_video2","tiktok/publishing/run.py",2),
+    Report("friday-3",0,(18,19,19),"slot3","tiktok/day1_video3","tiktok/publishing/run.py",3),
+    Report("tuesday-transfer",1,(7,9,9),"slot4","tiktok/day2_video1","tiktok/publishing/run.py",4),
+    Report("saturday-fdr",1,(18,18,18),"fdr","tiktok/day2_fdr","tiktok/day2_fdr/publish_fdr.py"),
+    Report("sunday-watch",2,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
+    Report("sunday-post37",2,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
+    Report("sunday-post01",2,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
 )
 
 def action(report, now, day=None, staged=False, container=False, verified=False):

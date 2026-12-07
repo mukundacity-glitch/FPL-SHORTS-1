@@ -17,14 +17,14 @@ class Post37(unittest.TestCase):
         now=datetime(2026,12,6,12,tzinfo=timezone.utc)
         events=[{"id":14,"deadline_time":(now-timedelta(days=1)).isoformat(),"finished":False},{"id":15,"deadline_time":(now+timedelta(days=1)).isoformat(),"finished":False}]
         self.assertEqual(upcoming({"events":events},now)[1],15)
-    def test_sunday_time(self):
-        winter=datetime(2026,12,6,15,tzinfo=timezone.utc);summer=datetime(2027,7,4,14,tzinfo=timezone.utc)
+    def test_wednesday_time(self):
+        winter=datetime(2026,12,9,15,tzinfo=timezone.utc);summer=datetime(2027,7,7,14,tzinfo=timezone.utc)
         self.assertEqual(slot(winter).astimezone(timezone.utc).hour,18)
         self.assertEqual(slot(summer).astimezone(timezone.utc).hour,17)
         self.assertEqual(edition(slot(winter)),edition(slot(winter+timedelta(minutes=20))))
-        with self.assertRaises(ValueError):slot(winter-timedelta(days=1))
+        with self.assertRaises(ValueError):slot(winter-timedelta(days=3))
     def test_freshness(self):
-        now=datetime(2026,12,6,15,tzinfo=timezone.utc);due=slot(now)
+        now=datetime(2026,12,9,15,tzinfo=timezone.utc);due=slot(now)
         ep={"source_as_of":now.isoformat(),"deadline":(due+timedelta(days=1)).isoformat()}
         freshness(ep,due,now)
         with self.assertRaises(ValueError):freshness(dict(ep,deadline=due.isoformat()),due,now)

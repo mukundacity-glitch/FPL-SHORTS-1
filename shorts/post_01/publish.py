@@ -12,7 +12,7 @@ def clock():return datetime.now(timezone.utc)
 
 def slot(now):
     local=now.astimezone(NY)
-    if local.weekday()!=6:raise ValueError("Post 1 is Sunday only")
+    if local.weekday()!=2:raise ValueError("Post 1 is Wednesday only")
     return local.replace(hour=19,minute=0,second=0,microsecond=0)
 
 def edition(due):
