@@ -6,9 +6,7 @@ on:
       - '.github/workflows/produce-saturday-fdr.yml'
   workflow_dispatch:
   # Prepare and stage at 15:00 Eastern, publish Instagram at 18:00 Eastern.
-  schedule:
-    - cron: '0 19,20 * * 6'
-    - cron: '0 22,23 * * 6'
+  # Live weekly scheduling moved to weekly-publishing.yml. PR and manual checks retained.
 permissions:
   contents: read
   actions: read
