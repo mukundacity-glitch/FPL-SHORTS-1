@@ -55,7 +55,7 @@ def guard():
 def stage(root):
     guard()
     now=clock();due=slot(now)
-    if not timedelta(minutes=10)<due-now<=timedelta(hours=4):raise ValueError("Outside staging window")
+    if not timedelta(minutes=10)<due-now<=timedelta(hours=5):raise ValueError("Outside staging window")
     ep,video=package(root,due,now)
     verify_connections()
     state=State();key=edition(due);prefix=f"{due.date()}-post37"

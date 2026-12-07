@@ -1,0 +1,81 @@
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock, patch
+from weekly_clock import NY, REPORTS, action, candidates
+import weekly_runner
+
+def at(day, hour, minute=0):
+    return datetime.combine(day,datetime.min.time(),NY).replace(hour=hour,minute=minute)
+
+class WeeklyClockTests(unittest.TestCase):
+    def test_sunday_winter_and_summer_keep_eastern_slots(self):
+        for day,offset in [(date(2026,12,6),5),(date(2026,7,5),4)]:
+            for name,hour in [("sunday-watch",6),("sunday-post37",13),("sunday-post01",19)]:
+                r=next(r for r in REPORTS if r.name==name)
+                self.assertEqual(r.due(day)[0].astimezone(timezone.utc).hour,(hour+offset)%24)
+                self.assertEqual(action(r,at(day,hour)-timedelta(hours=4),day),"stage")
+                self.assertEqual(action(r,at(day,hour)-timedelta(minutes=55),day),"stage")
+                self.assertEqual(action(r,at(day,hour),day,staged=True),"resume")
+                self.assertEqual(action(r,at(day,hour,16),day,staged=True),"verify")
+                self.assertEqual(action(r,at(day,hour,16),day,verified=True),"idle")
+    def test_delayed_runs_can_stage_but_never_backdate(self):
+        day=date(2026,12,6)
+        r=next(r for r in REPORTS if r.name=="sunday-watch")
+        self.assertEqual(action(r,at(day,5,20),day),"stage")
+        self.assertEqual(action(r,at(day,5,50),day),"idle")
+        self.assertEqual(action(r,at(day,5,50),day,container=True),"resume")
+        self.assertEqual(action(r,at(day,11,15),day),"verify")
+        self.assertEqual(action(r,at(day,18,30),day),"idle")
+    def test_overnight_reconciliation(self):
+        day=date(2026,12,6)
+        r=next(r for r in REPORTS if r.name=="sunday-post01")
+        n=at(day+timedelta(days=1),1)
+        self.assertEqual(action(r,n,day),"verify")
+        self.assertIn({"report":r.name,"day":day.isoformat()},candidates(n))
+    def test_friday_destinations_and_saturday_preserved(self):
+        fri=date(2026,12,4)
+        self.assertEqual([r.hours for r in REPORTS if r.weekday==4],[(7,9,9),(13,14,14),(18,19,19)])
+        r=next(r for r in REPORTS if r.name=="friday-1")
+        self.assertEqual(action(r,at(fri,4),fri),"stage")
+        self.assertEqual(action(r,at(fri,7,30),fri,staged=True),"resume")
+        sat=next(r for r in REPORTS if r.name=="saturday-fdr")
+        self.assertEqual(sat.hours,(18,18,18))
+        self.assertEqual(action(sat,at(fri,14),fri),"idle")
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        self.r=next(r for r in REPORTS if r.name=="sunday-watch")
+        self.day=date(2026,12,6)
+        self.p=weekly_runner.prefix(self.r,self.day)
+        self.key="a"*64
+        self.state=Mock()
+        self.receipts={self.p+"-instagram-container":{"edition":self.key,"id":"container"}}
+        self.state.read.side_effect=self.receipts.get
+        self.buffer=Mock()
+        self.ig=Mock()
+        self.ig.find.return_value={"id":"ig","permalink":"https://instagram.com/p/test/"}
+        self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-06T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24]}]
+                   for platform,channel in __import__("native").CHANNELS.items()}
+        self.buffer.posts.side_effect=lambda channel,*args:self.rows[channel]
+    def test_verify_exact_slot_actual_sent(self):
+        self.assertEqual(set(weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)["posts"]),{"tiktok","facebook","instagram"})
+    def test_queued_is_not_sent(self):
+        next(iter(self.rows.values()))[0]["status"]="scheduled"
+        with self.assertRaisesRegex(ValueError,"not confirmed sent"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+    def test_duplicate_fails(self):
+        rows=next(iter(self.rows.values()))
+        rows.append(dict(rows[0]))
+        with self.assertRaises(ValueError):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+    def test_no_late_submission(self):
+        with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)),patch.object(weekly_runner,"run_publisher") as pub:
+            with self.assertRaisesRegex(ValueError,"Missed staging cutoff"):
+                weekly_runner.stage(self.r,self.day,self.state)
+            pub.assert_not_called()
+    def test_verified_receipt_skips_repeat(self):
+        self.receipts[self.p+"-weekly-verified"]={"posts":{}}
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,5)),"idle")
+
+if __name__=="__main__":
+    unittest.main()

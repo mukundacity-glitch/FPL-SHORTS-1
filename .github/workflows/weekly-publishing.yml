@@ -1,0 +1,147 @@
+name: Weekly FPL publishing recovery and verification
+on:
+  pull_request:
+    paths:
+      - 'tiktok/publishing/**'
+      - '.github/workflows/weekly-publishing.yml'
+  # Multiple independent opportunities. Route by actual Eastern time, not by cron identity.
+  # Thursday evening and Monday morning cover UTC boundaries and delayed runners.
+  schedule:
+    - cron: '17,47 * * * 5,6,0'
+    - cron: '17,47 22,23 * * 4'
+    - cron: '17,47 0-11 * * 1'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5 'Pillow>=11,<13'
+      - run: python -m unittest discover -s tiktok/publishing -p 'test_weekly*.py' -v
+      - run: python -m compileall -q tiktok/publishing/weekly_clock.py tiktok/publishing/weekly_runner.py
+  plan:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 tiktok/publishing/weekly_runner.py plan
+  deliver:
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: weekly-delivery-${{ matrix.report }} 
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPORT: ${{ matrix.report }}
+      DAY: ${{ matrix.day }}
+      MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tiktok/publishing/weekly_runner.py gate --report "$REPORT" --day "$DAY"
+      - name: Verify connected publishing destinations and rights
+        if: steps.gate.outputs.mode == 'stage'
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: python tiktok/publishing/run.py check
+      - name: Install the existing approved rendering dependencies
+        if: steps.gate.outputs.mode == 'stage'
+        env:
+          FOLDER: ${{ steps.gate.outputs.folder }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          if [[ -f "$FOLDER/requirements.txt" ]]; then
+            python -m pip install -r "$FOLDER/requirements.txt"
+          else
+            python -m pip install -r tiktok/day1_video1/requirements.txt
+          fi
+      - name: Test and produce only the selected approved report
+        if: steps.gate.outputs.mode == 'stage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FPL_DATA_READ_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN }}
+          FOLDER: ${{ steps.gate.outputs.folder }}
+          SLOT: ${{ steps.gate.outputs.slot }}
+        run: |
+          set -euo pipefail
+          cd "$FOLDER"
+          python -m unittest -v
+          case "$REPORT" in
+            friday-2|friday-3)
+              GH_TOKEN="${FPL_DATA_READ_TOKEN:-$GH_TOKEN}" gh api -H 'Accept: application/vnd.github.raw+json' repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz > sources/owned_archive.json.gz.tmp
+              gzip -t sources/owned_archive.json.gz.tmp
+              mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
+              python -u produce.py
+              if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
+              ;;
+            saturday-fdr)
+              REPO=mukundacity-glitch/FPL-VORTEX-YOUTUBE-POST
+              for run in $(gh run list --repo "$REPO" --workflow fpl-fdr.yml --branch main --status success --limit 10 --json databaseId --jq '.[].databaseId'); do
+                aid=$(gh api "repos/$REPO/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.expired == false and (.name | startswith("FPL-FDR-"))) | .id' | head -1)
+                if [[ -n "$aid" ]]; then
+                  gh api "repos/$REPO/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/fdr-source.zip"
+                  echo "Original source run: $run artifact: $aid"
+                  break
+                fi
+              done
+              test -s "$RUNNER_TEMP/fdr-source.zip"
+              python -u produce.py "$RUNNER_TEMP/fdr-source.zip"
+              ;;
+            *) python -u produce.py ;;
+          esac
+      - name: Save selected report and verification evidence
+        if: always() && steps.gate.outputs.mode == 'stage'
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-${{ matrix.report }}-${{ matrix.day }}-${{ github.run_id }}
+          path: ${{ steps.gate.outputs.folder }}/output/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stage verified Buffer posts and Instagram container
+        if: steps.gate.outputs.mode == 'stage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: python tiktok/publishing/weekly_runner.py stage --report "$REPORT" --day "$DAY"
+      - name: Publish at unchanged Instagram time and verify actual delivery
+        if: steps.gate.outputs.mode != 'idle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          MODE: ${{ steps.gate.outputs.mode }}
+        run: python tiktok/publishing/weekly_runner.py finish --report "$REPORT" --day "$DAY" --mode "$MODE"

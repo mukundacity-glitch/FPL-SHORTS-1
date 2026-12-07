@@ -1,0 +1,67 @@
+"""Weekly scheduling policy. Local deadlines are stable across delayed cron and DST."""
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+NY = ZoneInfo("America/New_York")
+
+@dataclass(frozen=True)
+class Report:
+    name: str
+    weekday: int
+    hours: tuple
+    prefix: str
+    folder: str
+    publisher: str
+    slot: int = 0
+
+    def due(self, date):
+        return tuple(datetime.combine(date, datetime.min.time(), NY).replace(hour=h) for h in self.hours)
+
+    @property
+    def lead(self):
+        return timedelta(hours=3, minutes=15) if self.slot else timedelta(hours=5)
+
+    @property
+    def cutoff(self):
+        return timedelta(minutes=45 if self.slot else 25)
+
+REPORTS = (
+    Report("friday-1",4,(7,9,9),"slot1","tiktok/day1_video1","tiktok/publishing/run.py",1),
+    Report("friday-2",4,(13,14,14),"slot2","tiktok/day1_video2","tiktok/publishing/run.py",2),
+    Report("friday-3",4,(18,19,19),"slot3","tiktok/day1_video3","tiktok/publishing/run.py",3),
+    Report("saturday-fdr",5,(18,18,18),"fdr","tiktok/day2_fdr","tiktok/day2_fdr/publish_fdr.py"),
+    Report("sunday-watch",6,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
+    Report("sunday-post37",6,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
+    Report("sunday-post01",6,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
+)
+
+def action(report, now, day=None, staged=False, container=False, verified=False):
+    """Never move a social due time. Recalculate at actual execution, not cron time."""
+    local = now.astimezone(NY)
+    day = day or local.date()
+    if verified or day.weekday() != report.weekday:
+        return "idle"
+    first, _, last = report.due(day)
+    if local < first-report.lead or local > last+timedelta(hours=12):
+        return "idle"
+    if local >= last+timedelta(minutes=15):
+        return "verify"
+    if local.date() != day:
+        return "idle"
+    if staged or (container and local >= first-report.cutoff):
+        return "resume"
+    if local <= first-report.cutoff:
+        return "stage"
+    if local >= last:
+        return "verify"
+    return "idle"
+
+def candidates(now):
+    local = now.astimezone(NY)
+    return [
+        {"report":r.name,"day":day.isoformat()}
+        for day in (local.date()-timedelta(days=1),local.date())
+        for r in REPORTS
+        if action(r,now,day) != "idle" or action(r,now,day,staged=True) != "idle"
+    ]

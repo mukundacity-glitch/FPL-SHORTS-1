@@ -1,0 +1,169 @@
+"""Coordinate existing publishers without modifying renderers, due times or model data."""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from weekly_clock import NY, REPORTS, action, candidates
+
+ROOT = Path(__file__).resolve().parents[2]
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+def guard():
+    if (os.environ.get("GITHUB_REPOSITORY") != "mukundacity-glitch/FPL-SHORTS-1"
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or os.environ.get("GITHUB_EVENT_NAME") != "schedule"):
+        raise ValueError("Weekly live runner requires scheduled main")
+    from run import check_rights
+    check_rights()
+
+def emit(name, value):
+    with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+        print(f"{name}={value}",file=f)
+
+def prefix(report, day):
+    return f"{day}-{report.prefix}"
+
+def gate(report, day, state, now):
+    p = prefix(report,day)
+    return action(report,now,day,
+                  staged=bool(state.read(p+"-weekly-staged")),
+                  container=bool(state.read(p+"-instagram-container")),
+                  verified=bool(state.read(p+"-weekly-verified")))
+
+def run_publisher(report, command):
+    args = [sys.executable, str(ROOT/report.publisher), command]
+    if report.slot:
+        args += ["--slot",str(report.slot)]
+        if command == "stage":
+            args += ["--root",str(ROOT/report.folder/"output")]
+    subprocess.run(args,cwd=ROOT,check=True)
+
+def stage(report, day, state):
+    guard()
+    first,_,_ = report.due(day)
+    if utcnow().astimezone(NY).date() != day or utcnow() >= first-timedelta(minutes=10):
+        raise ValueError("Missed staging cutoff; no late scheduling")
+    p=prefix(report,day)
+    if not state.read(p+"-weekly-staged"):
+        run_publisher(report,"stage")
+        state.write(p+"-weekly-staged",{"due":[d.isoformat() for d in report.due(day)],"at":utcnow().isoformat()})
+
+def wait_until(when):
+    while True:
+        remaining=(when-utcnow()).total_seconds()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining,30))
+
+def edition_key(state,p):
+    for suffix in ("-instagram-container","-tiktok-result","-facebook-result"):
+        receipt=state.read(p+suffix)
+        if receipt and receipt.get("edition"):
+            return receipt["edition"]
+    raise ValueError("No verified edition receipt")
+
+def verify_delivery(report, day, state, buffer, ig):
+    """Validate exact due times, matching edition, sentAt and public Instagram media."""
+    p=prefix(report,day)
+    key=edition_key(state,p)
+    from native import CHANNELS, timestamp
+    marker="Edition: "+key[:24]
+    receipts={}
+    for platform,due in zip(("tiktok","facebook"),report.due(day)[:2]):
+        rows=list(buffer.posts(CHANNELS[platform],due-timedelta(seconds=1),due+timedelta(seconds=1)))
+        matching=[r for r in rows if r.get("dueAt") and timestamp(r["dueAt"])==due]
+        receipt=state.read(p+"-"+platform+"-result")
+        if (len(matching)!=1 or matching[0].get("status")!="sent"
+                or not matching[0].get("sentAt")
+                or marker not in (matching[0].get("text") or "")
+                or (receipt and receipt["id"]!=matching[0]["id"])):
+            raise ValueError(f"{report.name}: {platform} exact slot not confirmed sent")
+        receipts[platform]=matching[0]["id"]
+    found=ig.find(key)
+    receipt=state.read(p+"-instagram-result")
+    if not found or not found.get("permalink") or (receipt and receipt["id"]!=found["id"]):
+        raise ValueError(f"{report.name}: Instagram publication not confirmed")
+    receipts["instagram"]=found["id"]
+    return {"edition":key,"posts":receipts,"confirmed_at":utcnow().isoformat()}
+
+def finish(report,day,state,mode):
+    guard()
+    from native import Buffer, Instagram
+    from run import verify_connections
+    verify_connections()
+    p=prefix(report,day)
+    if state.read(p+"-weekly-verified"):
+        print("Edition already confirmed; no additional posts")
+        return
+    due=report.due(day)[-1]
+    b=Buffer(os.environ.get("BUFFER_API_KEY"))
+    ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+    if mode in ("stage","resume") and utcnow()<=due+timedelta(minutes=15):
+        record=state.read(p+"-instagram-container")
+        if record:
+            wait_until(due)
+            while (not ig.find(record["edition"]) and ig.status(record["id"])=="IN_PROGRESS"
+                   and utcnow()<due+timedelta(minutes=10)):
+                time.sleep(20)
+            if not ig.find(record["edition"]):
+                if utcnow()>due+timedelta(minutes=15):
+                    raise ValueError("Missed Instagram window; no late submission")
+                run_publisher(report,"instagram")
+        else:
+            # Existing post is allowed, but missing container cannot be invented.
+            if not ig.find(edition_key(state,p)):
+                raise ValueError("No prepared Instagram container")
+    wait_until(due+timedelta(minutes=15))
+    end=due+timedelta(minutes=25)
+    while True:
+        try:
+            receipt=verify_delivery(report,day,state,b,ig)
+        except (RuntimeError,ValueError):
+            if utcnow()>=end:
+                raise
+            time.sleep(30)
+            continue
+        if not state.read(p+"-weekly-verified"):
+            state.write(p+"-weekly-verified",receipt)
+        print("Confirmed actual publications:",json.dumps(receipt["posts"],sort_keys=True))
+        return
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("command",choices=("plan","gate","stage","finish"))
+    parser.add_argument("--report",choices=[r.name for r in REPORTS])
+    parser.add_argument("--day",type=date.fromisoformat)
+    parser.add_argument("--mode",choices=("stage","resume","verify"))
+    args=parser.parse_args()
+    if args.command=="plan":
+        items=candidates(utcnow())
+        emit("matrix",json.dumps({"include":items},separators=(",",":")))
+        emit("has_work",str(bool(items)).lower())
+        print("Candidate reports:",json.dumps(items))
+        return
+    guard()
+    from run import State
+    state=State()
+    report=next(r for r in REPORTS if r.name==args.report)
+    if args.day is None or args.day.weekday()!=report.weekday:
+        raise ValueError("Invalid report date")
+    if args.command=="gate":
+        mode=gate(report,args.day,state,utcnow())
+        emit("mode",mode)
+        emit("folder",report.folder)
+        emit("slot",str(report.slot))
+        print(f"{report.name} {args.day}: {mode}")
+    elif args.command=="stage":
+        stage(report,args.day,state)
+    else:
+        finish(report,args.day,state,args.mode)
+
+if __name__=="__main__":
+    main()

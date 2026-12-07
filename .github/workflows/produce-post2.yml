@@ -35,6 +35,14 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Verify fail-closed timeline gates
         run: python -m unittest -v
+      - name: Retrieve current owned archive (read-only)
+        env:
+          GH_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz > sources/owned_archive.json.gz.tmp
+          gzip -t sources/owned_archive.json.gz.tmp
+          mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
       - name: Produce current three-report video
         run: python -u produce.py
       - uses: actions/upload-artifact@v4
