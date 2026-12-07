@@ -1,4 +1,4 @@
-"""Isolated Saturday 18:00 ET posting route. Never runs the older daily slots."""
+"""Isolated Tuesday 18:00 ET posting route. Never runs the older daily slots."""
 import argparse
 import hashlib
 import json
@@ -18,7 +18,7 @@ def clock():
 
 def due_for(now):
     local=now.astimezone(NY)
-    if local.weekday()!=5:raise ValueError('FDR is Saturday only')
+    if local.weekday()!=1:raise ValueError('FDR is Tuesday only')
     return local.replace(hour=18,minute=0,second=0,microsecond=0)
 
 def identity(due):
@@ -61,7 +61,7 @@ def stage(root):
     live_guard()
     now=clock();due=due_for(now)
     if not timedelta(minutes=10)<due-now<=timedelta(hours=5):
-        raise ValueError('Outside Saturday staging window')
+        raise ValueError('Outside Tuesday staging window')
     ep,video=package(root,due,now)
     verify_connections()
     b=Buffer(os.environ.get('BUFFER_API_KEY'))
