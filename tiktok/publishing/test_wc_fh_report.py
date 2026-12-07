@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
-from wc_fh_report import read_plan
+from wc_fh_report import read_plan, same_player_name
 
 def report_fixture(target, chip, mismatch=False):
     label, visual = ("Free Hit","fh_squad_plan") if chip=="free_hit" else ("Wildcard","wc_squad_plan")
@@ -43,6 +43,12 @@ class ReportContract(unittest.TestCase):
                 self.assertEqual(len(plan["weeks"]),horizon)
                 self.assertEqual(plan["lineups"][0]["captain_adjusted_xpts"],54)
                 self.assertEqual(plan["model"],"fixture-model")
+    def test_display_alias_only(self):
+        self.assertTrue(same_player_name("Bruno Fernandes","B.Fernandes"))
+        self.assertTrue(same_player_name("Konstantinos Tzolakis","K. Tzolakis"))
+        self.assertFalse(same_player_name("Bruno Fernandes","M.Fernandes"))
+        self.assertFalse(same_player_name("Bruno Fernandes","B.Silva"))
+        self.assertFalse(same_player_name("",""))
     def test_wrong_gameweek_blocks(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/"r.zip";report_fixture(path,"free_hit")
