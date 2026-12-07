@@ -5,11 +5,10 @@ on:
       - 'tiktok/publishing/**'
       - '.github/workflows/weekly-publishing.yml'
   # Multiple independent opportunities. Route by actual Eastern time, not by cron identity.
-  # Thursday evening and Monday morning cover UTC boundaries and delayed runners.
+  # Monday through Wednesday Eastern; Thursday UTC covers Wednesday evening and audit.
   schedule:
-    - cron: '17,47 * * * 5,6,0'
-    - cron: '17,47 22,23 * * 4'
-    - cron: '17,47 0-11 * * 1'
+    - cron: '17,47 * * * 1,2,3'
+    - cron: '17,47 0-11 * * 4'
 permissions:
   contents: read
   actions: read
