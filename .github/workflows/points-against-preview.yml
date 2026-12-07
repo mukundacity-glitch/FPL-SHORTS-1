@@ -1,5 +1,10 @@
 name: Tuesday 1 PM Points Against preview
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'shorts/points_against/**'
+      - '.github/workflows/points-against-preview.yml'
   pull_request:
     paths:
       - 'shorts/points_against/**'
