@@ -19,8 +19,8 @@ class WeeklyClockTests(unittest.TestCase):
                 self.assertEqual(action(r,at(day,hour,16),day,staged=True),"verify")
                 self.assertEqual(action(r,at(day,hour,16),day,verified=True),"idle")
     def test_old_weekdays_no_longer_publish(self):
-        self.assertEqual([r.weekday for r in REPORTS],[0,0,0,1,2,2,2])
-        self.assertEqual([r.hours for r in REPORTS],[(7,9,9),(13,14,14),(18,19,19),(18,18,18),(6,6,6),(13,13,13),(19,19,19)])
+        self.assertEqual([r.weekday for r in REPORTS],[0,0,0,1,1,2,2,2])
+        self.assertEqual([r.hours for r in REPORTS],[(7,9,9),(13,14,14),(18,19,19),(7,9,9),(18,18,18),(6,6,6),(13,13,13),(19,19,19)])
         for day in [date(2026,12,4),date(2026,12,5),date(2026,12,6)]:
             self.assertFalse(candidates(at(day,15)))
         for r in REPORTS:
