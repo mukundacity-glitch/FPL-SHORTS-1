@@ -31,6 +31,7 @@ REPORTS = (
     Report("friday-2",0,(13,14,14),"slot2","tiktok/day1_video2","tiktok/publishing/run.py",2),
     Report("friday-3",0,(18,19,19),"slot3","tiktok/day1_video3","tiktok/publishing/run.py",3),
     Report("tuesday-transfer",1,(7,9,9),"slot4","tiktok/day2_video1","tiktok/publishing/run.py",4),
+    Report("tuesday-points-against",1,(13,13,13),"points-against","shorts/points_against","shorts/points_against/publish.py"),
     Report("saturday-fdr",1,(18,18,18),"fdr","tiktok/day2_fdr","tiktok/day2_fdr/publish_fdr.py"),
     Report("sunday-watch",2,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
     Report("sunday-post37",2,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
