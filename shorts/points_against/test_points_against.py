@@ -95,8 +95,18 @@ class Tests(unittest.TestCase):
             p=Path(tmp)/'fixture.png';Image.new('RGBA',(100,100),'#5CE4FF').save(p)
             media={str(i):{'path':p} for i in ep['top']+ep['bottom']}
             bg=Image.new('RGB',(1080,1920),'#051126')
+            # A multi-word name and four-digit total must leave room for
+            # each other and the side controls on a narrow portrait player.
+            featured=next(row for row in ep['rows'] if row['id']==ep['top'][0])
+            featured.update(name='Brighton & Hove Albion',points=1234)
             for scene in chapters:
                 image=board(ep,scene,bg,bg,media,1)
                 self.assertEqual(image.size,(1080,1920))
+                for box in ((905,183,1080,1780),(0,1660,1080,1780)):
+                    self.assertEqual(image.crop(box).tobytes(),bg.crop(box).tobytes())
+                for index,tid in enumerate(ep[scene['group']]):
+                    marker_y=446+118*index+52
+                    marker_visible=image.getpixel((86,marker_y))==(243,248,255)
+                    self.assertEqual(marker_visible,scene['id']==tid)
 
 if __name__=='__main__':unittest.main()
