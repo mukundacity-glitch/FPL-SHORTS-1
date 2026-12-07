@@ -4,6 +4,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from datetime import datetime
 from PIL import Image
 import analytics as a
 from catalog import REPORTS
@@ -48,6 +49,16 @@ def validate(name, meta, layout):
         if kind=='xG' and (not meta['source_cutoff_verified'] or sum(r['metrics']['goals'] for r in table['data'])!=meta['total_goals']):
             raise ValueError("Official goals do not reconcile")
 
+def partial_round(after, events, fixtures, as_of):
+    locked={r['id'] for r in events if r['id']>after and r.get('deadline_time')
+            and datetime.fromisoformat(r['deadline_time'].replace('Z','+00:00'))<=as_of}
+    for gw in sorted(locked):
+        games=[f for f in fixtures if f.get('event')==gw and f.get('kickoff_time')]
+        if games:
+            ended=[a.fixture_has_ended(f) for f in games]
+            if any(ended) and not all(ended):return gw
+    return None
+
 def build(name, out):
     root=Path(out).resolve()/'tables';root.mkdir(parents=True,exist_ok=True)
     kind=REPORTS[name][2]
@@ -70,6 +81,11 @@ def build(name, out):
         ep=dict(report=name,meta=meta,rows=layout['rows'],caption=(base/'1.txt').read_text().strip(),
                 source_as_of=snap['retrieved_at'],source_receipts=snap['receipts'],
                 image_sha256=digest(base/'1.png'),layout_sha256=digest(base/'1.layout.json'))
+        if kind in ('xG','DEFCON','GAME_STATE'):
+            ep['partial_gameweek']=partial_round(meta['gameweek'],snap['bootstrap']['events'],snap['fixtures'],
+                                                  datetime.fromisoformat(snap['retrieved_at'].replace('Z','+00:00')))
+        if kind=='CHIP_STRATEGY':
+            ep['club_names']={t['short_name']:t['name'] for t in snap['bootstrap']['teams']}
         ep['source_sha256']=seal(ep)
         return ep
     finally:

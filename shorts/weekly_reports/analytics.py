@@ -863,8 +863,7 @@ def _goals_fotmob(fixture, home, away, expected, names, ctx):
     return _fotmob_parse_verified_goals(details, expected)
 
 def load_game_state_data(boot, gw, cache_dir, fixtures=None):
-    """Live FPL fixtures + goal minutes from ESPN -> Understat -> FotMob -> FBref -> live website.
-    Every match is verified against the official FPL score and stored permanently."""
+    """Use ESPN or FotMob goal minutes only if they reproduce the official FPL score."""
     requested = _finished_fpl_fixtures(boot, gw, fixtures)
     names = _fotmob_name_map(boot)
     team_names = teams_table(boot).set_index("id")["name"].to_dict()
@@ -895,11 +894,7 @@ def load_game_state_data(boot, gw, cache_dir, fixtures=None):
         totals[away]["matches"] += 1
     if failures:
         shown = "; ".join(failures[:5]) + (f"; ... and {len(failures) - 5} more" if len(failures) > 5 else "")
-        raise ValueError(
-            f"{len(failures)} fixture(s) could not be verified: {shown}. To fix one by hand, add it to "
-            f"{Path(cache_dir) / 'manual_goal_overrides.json'} as "
-            '{"<fixture id>": [{"minute": 23, "side": "h"}, {"minute": 71, "side": "a"}]} '
-            "(h = home goal, a = away goal; the goal counts must equal the FPL score).")
+        raise ValueError(f"{len(failures)} fixture(s) lack a score-matched ESPN/FotMob timeline: {shown}. No current video can be posted.")
     rows = []
     for team, value in totals.items():
         if value["matches"] == 0:
@@ -917,7 +912,7 @@ def load_game_state_data(boot, gw, cache_dir, fixtures=None):
     output.attrs["matches_by_team"] = {r["team"]: r["matches"] for r in rows}
     output.attrs["providers"] = sorted(day_cache.get("used") or {"unknown"})
     print(f"GAME STATE: {len(requested)} fixtures verified ({newly_fetched} newly fetched, "
-          f"{len(requested) - newly_fetched} from permanent cache). Sources used: {', '.join(output.attrs['providers'])}.")
+          f"{len(requested) - newly_fetched} from the verified timeline cache). Sources used: {', '.join(output.attrs['providers'])}.")
     return output
 
 def human_caption(body, tags):
@@ -1671,7 +1666,7 @@ def game_state_main(argv=None):
         df = load_game_state_data(boot, gw, asset_dir / "gamestate_match_cache", period["fixtures"])
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, requests.RequestException) as error:
         print(f"GAME STATE not regenerated: {error}")
-        print("Prior images are archives only; no current output is returned. Re-run once FPL/FotMob data is available.")
+        print("Prior images are archives only; no current output is returned. Retry once official scores and verified ESPN/FotMob timelines are available.")
         (out_dir / "status.json").write_text(json.dumps({"current": False,
             "requested_range": period["range"], "error": str(error)}, indent=2), encoding="utf-8")
         return None
@@ -1852,12 +1847,21 @@ def _verified_fotmob_fixture(fixture: dict, home: str, away: str, expected: tupl
     the goals must reproduce the official FPL score before they are used or stored."""
     archive.mkdir(parents=True, exist_ok=True)
     used = day_cache.setdefault("used", set())
+    if expected == (0, 0):
+        # An official goalless final has exactly one possible regulation timeline.
+        used.add("FPL 0-0 final")
+        return _timeline_from_verified_goals([], expected)
     fixture_id = str(fixture["id"])
     cache_path = archive / f"fpl_{fixture_id}.json"
     if cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if (cached.get("fixture_id") == fixture_id and cached.get("home") == home and cached.get("away") == away
+            # Cache only previously verified history; recent fixtures are fetched again
+            # so timing corrections with an unchanged score can be picked up.
+            now=dt.datetime.now(dt.timezone.utc)
+            age=(now-dt.datetime.fromtimestamp(cache_path.stat().st_mtime,dt.timezone.utc)).total_seconds()
+            played=now-_fotmob_utc(fixture["kickoff_time"])
+            if (0 <= age <= 30*86400 and played > dt.timedelta(hours=48) and cached.get("fixture_id") == fixture_id and cached.get("home") == home and cached.get("away") == away
                     and tuple(cached.get("score", [])) == expected and cached.get("kickoff") == fixture.get("kickoff_time")
                     and cached.get("provider") in GOAL_SOURCES and cached.get("schema_version") == 2):
                 minutes = _timeline_from_verified_goals(cached["goals"], expected)

@@ -4,12 +4,12 @@ import tempfile
 import unittest
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import pandas as pd
 from PIL import Image
 import analytics as a
 from catalog import REPORTS
-from data import validate
+from data import validate, partial_round
 from publish import edition, freshness, matches, slot
 from produce import chapters
 
@@ -45,6 +45,39 @@ class Contract(unittest.TestCase):
         self.assertEqual(total.iloc[0].actions,15)
         self.assertEqual(total.iloc[0].actions90,10)
         self.assertEqual(players['Club'][0]['name'],'A')
+
+    def test_scoreline_must_match_the_timeline_not_just_percentages(self):
+        goals=[{'side':'a','minute':17},{'side':'h','minute':46}]
+        self.assertEqual(a._timeline_from_verified_goals(goals,(1,1)),{'losing':29,'drawing':61,'winning':0})
+        with self.assertRaisesRegex(ValueError,'score'):a._timeline_from_verified_goals(goals,(2,0))
+        with self.assertRaisesRegex(ValueError,'chronological'):a._timeline_from_verified_goals(goals[::-1],(1,1))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a,'_goal_source_order',side_effect=AssertionError):
+            ctx={};result=a._verified_fotmob_fixture({'id':1},'A','B',(0,0),{},ctx,Path(tmp))
+            self.assertEqual(result['drawing'],90)
+            self.assertIn('FPL 0-0 final',ctx['used'])
+
+    def test_cached_goal_timeline_cannot_survive_score_or_identity_change(self):
+        fixture={'id':44,'kickoff_time':'2025-05-01T12:00:00Z'}
+        api=Mock(return_value=[{'side':'h','minute':30}])
+        with tempfile.TemporaryDirectory() as tmp,patch.object(a,'_GOAL_PROVIDERS',{'ESPN':api}),patch.object(a,'_goal_source_order',return_value=['ESPN']):
+            path=Path(tmp)
+            def verified(home,score):
+                return a._verified_fotmob_fixture(fixture,home,'B',score,{}, {},path)
+            self.assertEqual(verified('A',(1,0))['winning'],60);self.assertEqual(api.call_count,1)
+            self.assertEqual(verified('A',(1,0))['winning'],60);self.assertEqual(api.call_count,1)
+            verified('C',(1,0));self.assertEqual(api.call_count,2)
+            api.return_value=[{'side':'a','minute':50}]
+            self.assertEqual(verified('C',(0,1))['losing'],40);self.assertEqual(api.call_count,3)
+
+    def test_only_locked_partly_played_rounds_trigger_narration(self):
+        now=datetime(2026,12,7,tzinfo=timezone.utc)
+        events=[{'id':15,'deadline_time':'2026-12-06T10:00:00Z'},{'id':16,'deadline_time':'2026-12-09T10:00:00Z'}]
+        blank=dict(event=15,kickoff_time='2026-12-07T12:00:00Z',finished=False)
+        final=dict(event=15,kickoff_time='2026-12-06T12:00:00Z',finished=True,team_h_score=2,team_a_score=1)
+        self.assertEqual(partial_round(14,events,[final,blank],now),15)
+        self.assertIsNone(partial_round(14,events,[blank],now))
+        self.assertIsNone(partial_round(14,events,[final,dict(blank,event=16)],now))
+        self.assertIsNone(partial_round(14,events,[final,dict(blank,kickoff_time=None)],now))
 
     def test_all_five_slots_both_seasons_and_keys(self):
         for month,thursday in ((12,10),(7,9)):

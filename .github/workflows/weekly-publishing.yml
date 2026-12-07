@@ -89,6 +89,14 @@ jobs:
           else
             python -m pip install -r tiktok/day1_video1/requirements.txt
           fi
+      - name: Restore score-verified public game-state timelines only
+        if: steps.gate.outputs.mode == 'stage' && matrix.report == 'thursday-game-state'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: shorts/weekly_reports/output/tables/_assets/gamestate_match_cache/verified_fotmob_events
+          key: game-state-goals-v1-${{ github.run_id }}
+          restore-keys: game-state-goals-v1-
       - name: Test and produce only the selected approved report
         if: steps.gate.outputs.mode == 'stage'
         env:
@@ -125,6 +133,13 @@ jobs:
               ;;
             *) python -u produce.py ;;
           esac
+      - name: Cache verified public game-state timelines (no media or credentials)
+        if: success() && steps.gate.outputs.mode == 'stage' && matrix.report == 'thursday-game-state'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: shorts/weekly_reports/output/tables/_assets/gamestate_match_cache/verified_fotmob_events
+          key: game-state-goals-v1-${{ github.run_id }}
       - name: Save selected report and verification evidence
         if: always() && steps.gate.outputs.mode == 'stage' && steps.gate.outputs.folder != 'shorts/weekly_reports'
         uses: actions/upload-artifact@v4
@@ -158,7 +173,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        report: [thursday-team-xg, thursday-defcon]
+        report: [thursday-team-xg, thursday-defcon, thursday-game-state]
     steps:
       - uses: actions/checkout@v4
         with:

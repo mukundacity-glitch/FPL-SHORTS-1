@@ -19,6 +19,7 @@ control the current schedule.
 | Wednesday | Fixture Guide | 7 PM | 7 PM | 7 PM |
 | Thursday | Team xG by position | 7 AM | 7 AM | 7 AM |
 | Thursday | Defensive contribution | 1 PM | 1 PM | 1 PM |
+| Thursday | Team game state | 7 PM | 7 PM | 7 PM |
 
 GitHub produces fresh media and stages each edition during its own same-day
 window. An empty Buffer queue before that window is normal. PR and manual

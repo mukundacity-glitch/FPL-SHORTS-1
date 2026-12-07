@@ -22,7 +22,9 @@ def chapters(ep):
       'GAME_STATE':'The bars show time leading, level and trailing. Every goal timeline agrees with the official score.',
       'CHIP_STRATEGY':'Which chip helps the reference squad most? Compare the projected gain against saving it.',
       'OPPONENT_EXPLOIT':'Compare attacking positions against each opponent at the relevant venue. A higher rating means a better historical matchup.'}
-    scenes=[(None,f"Through gameweek {m['gameweek']}. "+description[kind]+(" Results are provisional." if m.get('provisional') else ""))]
+    intro=(f"Some matches are still to play in gameweek {ep['partial_gameweek']}. Figures are through gameweek {m['gameweek']}. "
+           if ep.get('partial_gameweek') else f"Through gameweek {m['gameweek']}. ")
+    scenes=[(None,intro+description[kind]+(" Results are provisional." if m.get('provisional') else ""))]
     if kind in ('xG','DEFCON','GAME_STATE'):
         for i,r in enumerate(table['data']):
             team=r['team']
@@ -42,7 +44,7 @@ def chapters(ep):
             line=(f"Gameweek {pick['gw']}, estimated gain {pick['xpts']:.1f} points." if pick else "Hold. No positive eligible gain in this window.")
             scenes.append(((x,y,x+510,y+335),label+": "+line))
         for j,r in enumerate(m['targets'][:3]):
-            scenes.append(((24,1390+j*35,1055,1424+j*35),f"Gameweek {r['gw']}: {r['club']} against {r['opponent']}. Their top three sum to {r['total']:.1f} projected points."))
+            scenes.append(((24,1390+j*35,1055,1424+j*35),f"Gameweek {r['gw']}: {r['club']} against {ep['club_names'][r['opponent']]}. Their top three sum to {r['total']:.1f} projected points."))
     else:
         positions={'2':'defenders','3':'midfielders','4':'forwards'}
         step=min(56,1120//len(table['data']))
