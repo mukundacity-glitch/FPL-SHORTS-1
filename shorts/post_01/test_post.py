@@ -31,15 +31,15 @@ class FixtureGuideTests(unittest.TestCase):
         self.assertEqual([p["club"] for p in ep["players"]],["Club 1","Club 2","Club 3","Club 20","Club 19","Club 18"])
         self.assertTrue(all(p["form"]==7 and len(p["fixtures"])==6 for p in ep["players"]))
         self.assertEqual(ep["gameweek"],15)
-    def test_sunday_dst(self):
-        for now,hour in [(datetime(2026,12,6,21,tzinfo=timezone.utc),0),(datetime(2027,7,4,20,tzinfo=timezone.utc),23)]:
+    def test_wednesday_dst(self):
+        for now,hour in [(datetime(2026,12,9,21,tzinfo=timezone.utc),0),(datetime(2027,7,7,20,tzinfo=timezone.utc),23)]:
             due=slot(now)
             self.assertEqual(due.hour,19)
             self.assertEqual(due.astimezone(timezone.utc).hour,hour)
             self.assertEqual(edition(due),edition(slot(now+timedelta(minutes=10))))
-        with self.assertRaises(ValueError):slot(datetime(2026,12,5,21,tzinfo=timezone.utc))
+        with self.assertRaises(ValueError):slot(datetime(2026,12,6,21,tzinfo=timezone.utc))
     def test_freshness(self):
-        now=datetime(2026,12,6,21,tzinfo=timezone.utc);due=slot(now)
+        now=datetime(2026,12,9,21,tzinfo=timezone.utc);due=slot(now)
         ep={"source_as_of":now.isoformat(),"deadline":(due+timedelta(days=1)).isoformat()}
         freshness(ep,due,now)
         with self.assertRaises(ValueError):freshness(dict(ep,deadline=due.isoformat()),due,now)
