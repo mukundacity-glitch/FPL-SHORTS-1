@@ -40,9 +40,7 @@ jobs:
           GH_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          gh api -H 'Accept: application/vnd.github.raw+json' repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz > sources/owned_archive.json.gz.tmp
-          gzip -t sources/owned_archive.json.gz.tmp
-          mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
+          python ../publishing/download_archive.py sources/owned_archive.json.gz
       - name: Produce current three-report video
         run: python -u produce.py
       - uses: actions/upload-artifact@v4
