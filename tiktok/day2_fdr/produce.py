@@ -12,6 +12,12 @@ WHITE='#f3f8ff'; CYAN='#60eaff'; GOLD='#ffda65'; INK='#081522'
 X=30; TEAM_W=174; CELL=85; ROW=105; Y=360
 BOARD_END=X+TEAM_W+8*CELL+100
 TOTAL=180*FPS
+# Exact WC-FH fixture_heatmap profile (production notebook Cell 14).
+WC_FH_RYAN_PROFILE={'rate':'+16%','pitch':'+4Hz','volume':'+0%'}
+RYAN_TEMPO=1.1
+CARD_X,CARD_Y,CARD_W,CARD_H=335,665,410,650
+PLAYER_BOARD_END=480
+MAX_NARRATION_WPM=210
 
 def box(d,rect,fill,outline=None,width=1,radius=5):
     d.rounded_rectangle(rect,radius=radius,fill=fill,outline=outline,width=width)
@@ -47,13 +53,17 @@ def board(ep,scene,base,crests):
     im=base.copy();d=ImageDraw.Draw(im);page=page_for(ep,scene)
     active=scene.get('team')
     label(d,500,190,'FIXTURE DIFFICULTY',49,900)
-    label(d,500,249,f"GW{ep['weeks'][0]}–{ep['weeks'][-1]}   •   CLUBS {page*10+1:02}–{page*10+10:02}",30,900,CYAN)
-    box(d,(X,300,BOARD_END,1430),'#102338','#355470',2,9)
+    spotlight='player' in scene
+    subtitle=f"GW{ep['weeks'][0]}–{ep['weeks'][-1]}   •   "+('PLAYER SPOTLIGHT' if spotlight else f'CLUBS {page*10+1:02}–{page*10+10:02}')
+    label(d,500,249,subtitle,30,900,CYAN)
+    box(d,(X,300,BOARD_END,PLAYER_BOARD_END if spotlight else 1430),'#102338','#355470',2,9)
     label(d,X+8,319,'RANK / CLUB',20,TEAM_W-10,WHITE,'lt')
     for i,gw in enumerate(ep['weeks']):label(d,X+TEAM_W+i*CELL+CELL/2,319,f'GW{gw}',22,CELL-5,CYAN if i==0 else WHITE)
     label(d,BOARD_END-50,319,'AVG FDR',20,94)
     for k,t in enumerate(ep['teams'][page*10:page*10+10]):
-        y=Y+k*ROW;selected=t['id']==active
+        selected=t['id']==active
+        if spotlight and not selected:continue
+        y=Y if spotlight else Y+k*ROW
         box(d,(X+2,y,BOARD_END-2,y+ROW-4),'#213f58' if selected else '#152d44',CYAN if selected else '#101f32',3 if selected else 1)
         label(d,X+8,y+11,f'{page*10+k+1:02}',20,34,CYAN,'lt')
         paste(im,crests[t['id']],(X+37,y+6,50,45))
@@ -65,7 +75,7 @@ def board(ep,scene,base,crests):
             if line1 and d.textlength(candidate,font=font(20))>TEAM_W-12:lines.append(line1);line1=word
             else:line1=candidate
         if line1:lines.append(line1)
-        for j,line in enumerate(lines[:2]):label(d,X+7,y+55+j*20,line,20,TEAM_W-12,WHITE,'lt')
+        for j,line in enumerate(lines[:2]):label(d,X+7,y+54+j*23,line,19,TEAM_W-12,WHITE,'lt')
         for i,g in enumerate(t['games']):
             x=X+TEAM_W+i*CELL;games=g['rows']
             if not games:
@@ -106,7 +116,7 @@ def board(ep,scene,base,crests):
 
 def card(ep,p,media):
     # Independent transparent layer; the FDR board underneath is not cropped or resized.
-    im=Image.new('RGBA',(410,650),(0,0,0,0));d=ImageDraw.Draw(im)
+    im=Image.new('RGBA',(CARD_W,CARD_H),(0,0,0,0));d=ImageDraw.Draw(im)
     box(d,(2,2,407,647),'#081f39',CYAN,4,20)
     a=media[str(p['id'])]
     paste(im,a['photo'],(48,22,314,266));paste(im,a['crest'],(20,24,70,70))
@@ -122,12 +132,27 @@ def run(*args):
     subprocess.run([str(x) for x in args],check=True,stdout=subprocess.DEVNULL)
 
 def allocate(durations):
-    # Never shorten a spoken segment or increase audio playback speed.
+    # Keep each measured, pitch-preserved segment intact in the original 180s timeline.
     frames=[max(90,math.ceil((s+.6)*FPS)) for s in durations]
     if sum(frames)>TOTAL:raise ValueError(f'Narration exceeds 180 seconds: {sum(frames)/FPS:.2f}; shorten the script')
     surplus=TOTAL-sum(frames)
     for i in range(len(frames)):frames[i]+=surplus//len(frames)+(i<surplus%len(frames))
     return frames
+
+async def synth_fdr(scene,audio,bootstrap):
+    """Use the actual WC-FH fixture profile, then speed only the spoken track."""
+    original=VOICE['fixed']
+    raw=audio.with_name(audio.stem+'-ryan-original.mp3')
+    try:
+        VOICE['fixed']=dict(WC_FH_RYAN_PROFILE)
+        words=await synth({'speech':scene['speech'],'profile':'fixed'},raw,bootstrap)
+    finally:
+        VOICE['fixed']=original
+    try:
+        run('ffmpeg','-nostdin','-y','-v','error','-i',raw,'-af',f'atempo={RYAN_TEMPO}', '-c:a','libmp3lame','-q:a','2',audio)
+    finally:
+        raw.unlink(missing_ok=True)
+    return [(start/RYAN_TEMPO,length/RYAN_TEMPO,word) for start,length,word in words]
 
 async def render(ep,out,graphics_only=False):
     out.mkdir(parents=True,exist_ok=True)
@@ -139,14 +164,15 @@ async def render(ep,out,graphics_only=False):
         if 'player' in s:card(ep,ep['players'][str(s['player'])],media).save(out/f'card-{i:02}.png')
     (out/'episode.json').write_text(json.dumps(ep,indent=2))
     if graphics_only:return
-    # New series only: slower natural Ryan voice; never modify existing series voice profile files.
-    VOICE['fixed']={**VOICE['fixed'],'rate':'-5%'}
+    # Only this renderer uses WC-FH fixture narration plus the requested tempo.
+    # The shared profile and all other reports remain unchanged on disk.
+    if VOICE['voice']!='en-GB-RyanNeural':raise ValueError('WC-FH Ryan voice required')
     durations=[];narration=[]
     for i,s in enumerate(ep['scenes']):
         audio=out/f'speech-{i:02}.mp3'
-        words=await synth({'speech':s['speech'],'profile':'fixed'},audio,ep['bootstrap_names'])
+        words=await synth_fdr(s,audio,ep['bootstrap_names'])
         sec=duration(audio)
-        if len(words)/sec*60>175:raise ValueError('Narration pace too fast')
+        if len(words)/sec*60>MAX_NARRATION_WPM:raise ValueError('Narration pace too fast')
         narration.append({'speech':s['speech'],'words':words,'audio_seconds':sec})
         durations.append(sec)
     frames=allocate(durations)
@@ -157,9 +183,9 @@ async def render(ep,out,graphics_only=False):
         common=['ffmpeg','-nostdin','-y','-v','error','-loop','1','-framerate',FPS,'-i',out/f'board-{i:02}.png']
         if 'player' in s:
             common+=['-loop','1','-framerate',FPS,'-i',out/f'card-{i:02}.png','-i',out/f'speech-{i:02}.mp3']
-            # The popup rests on the right; leaves first GW and highlighted row identity visible.
-            x=f"if(lt(t,0.25),1080-(1080-610)*t/0.25,if(gt(t,{seconds-.25:.6f}),610+(1080-610)*(t-{seconds-.25:.6f})/0.25,610))"
-            common+=['-filter_complex',f"[0:v][1:v]overlay=x='{x}':y=665:shortest=1,format=yuv420p[v];[2:a]adelay=250:all=1,apad[a]",'-map','[v]','-map','[a]']
+            # Independent card lane: no fixture row, legend, detail or footer can be covered.
+            x=f"if(lt(t,0.25),{W}-({W}-{CARD_X})*t/0.25,if(gt(t,{seconds-.25:.6f}),{CARD_X}+({W}-{CARD_X})*(t-{seconds-.25:.6f})/0.25,{CARD_X}))"
+            common+=['-filter_complex',f"[0:v][1:v]overlay=x='{x}':y={CARD_Y}:shortest=1,format=yuv420p[v];[2:a]adelay=250:all=1,apad[a]",'-map','[v]','-map','[a]']
         else:
             common+=['-i',out/f'speech-{i:02}.mp3','-map','0:v','-map','1:a','-vf','format=yuv420p','-af','apad']
         run(*common,'-frames:v',n,'-t',f'{seconds:.9f}','-c:v','libx264','-preset','veryfast','-crf','19','-threads','2','-c:a','aac','-ar','48000','-ac','2',clip)
@@ -172,7 +198,7 @@ async def render(ep,out,graphics_only=False):
     v=next(x for x in probe['streams'] if x['codec_type']=='video')
     if (v['width'],v['height'],int(v['nb_read_frames']))!=(W,H,TOTAL) or abs(float(probe['format']['duration'])-180)>.1 or not any(x['codec_type']=='audio' for x in probe['streams']):
         raise ValueError('Final portrait audio/video duration mismatch')
-    audit={'source_sha256':ep['source_sha256'],'model':ep['source_model'],'timeline':narration,'video_sha256':sha(final),'media':media,'music_sha256':sha(music),'frames':TOTAL,'seconds':180,'publish_enabled':False}
+    audit={'source_sha256':ep['source_sha256'],'model':ep['source_model'],'timeline':narration,'voice':VOICE['voice'],'voice_profile':WC_FH_RYAN_PROFILE,'voice_tempo':RYAN_TEMPO,'video_sha256':sha(final),'media':media,'music_sha256':sha(music),'frames':TOTAL,'seconds':180,'publish_enabled':False}
     (out/'audit.json').write_text(json.dumps(audit,indent=2))
     print(final)
 
