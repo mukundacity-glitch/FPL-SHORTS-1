@@ -101,9 +101,7 @@ jobs:
           python -m unittest -v
           case "$REPORT" in
             friday-2|friday-3)
-              GH_TOKEN="${FPL_DATA_READ_TOKEN:-$GH_TOKEN}" gh api -H 'Accept: application/vnd.github.raw+json' repos/mukundacity-glitch/MY-FPL-DATA/contents/independent_data/archive/latest.json.gz > sources/owned_archive.json.gz.tmp
-              gzip -t sources/owned_archive.json.gz.tmp
-              mv sources/owned_archive.json.gz.tmp sources/owned_archive.json.gz
+              python ../publishing/download_archive.py sources/owned_archive.json.gz
               python -u produce.py
               if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
               ;;
