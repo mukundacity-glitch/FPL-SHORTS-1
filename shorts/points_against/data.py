@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -111,6 +112,33 @@ def score(bootstrap, fixtures, live, captured_at, resolve=None):
         'league_per_match':round(sum(t['points'] for t in rows)/(2*len(fixtures)),2)}
     return ep
 
+def confirmed_gameweeks(bootstrap, fixtures):
+    """Only officially checked events with all their fixtures finished are historical."""
+    groups=defaultdict(list)
+    for fixture in fixtures:
+        if fixture.get('event'):groups[fixture['event']].append(fixture)
+    return {e['id'] for e in bootstrap['events'] if e.get('finished') and e.get('data_checked')
+            and groups[e['id']] and all(f.get('finished') for f in groups[e['id']])}
+
+def fetch_official(session, endpoint, receipts, historical=False, max_age=3600, sleep=time.sleep):
+    """Confirmed season results are stable; mutable results must pass cache checks."""
+    url=API+'/'+endpoint
+    for attempt in range(3):
+        kwargs={'timeout':(10,45)}
+        if not historical and attempt:
+            kwargs['headers']={'Cache-Control':'no-cache, max-age=0','Pragma':'no-cache'}
+            kwargs['params']={'_v':str(time.time_ns())}
+        response=session.get(url,**kwargs);response.raise_for_status()
+        age=float(response.headers.get('Age','0'))
+        if historical or 0<=age<=max_age:
+            payload=response.json()
+            receipts[endpoint]={'url':url,'sha256':hashlib.sha256(response.content).hexdigest(),
+                                'cache_age_seconds':age,'cache_policy':'confirmed_history' if historical else 'mutable',
+                                'server_date':response.headers.get('Date')}
+            return payload
+        if attempt<2:sleep(2**attempt)
+    raise ValueError(f'Official mutable source still stale after retries: {endpoint} (Age {age:.0f}s)')
+
 def build(session=None):
     owns=session is None
     if owns:
@@ -123,15 +151,16 @@ def build(session=None):
         captured=timestamp(snap['retrieved_at'])
         active=sorted({f['event'] for f in fixtures if f.get('event') and (f.get('finished') or f.get('finished_provisional'))})
         receipts=dict(snap['receipts']);live={};histories={}
-        def get(endpoint):
-            response=session.get(API+'/'+endpoint,timeout=(10,45));response.raise_for_status()
-            if float(response.headers.get('Age','0'))>3600:raise ValueError('Official source cache over one hour old')
-            receipts[endpoint]={'url':API+'/'+endpoint,'sha256':hashlib.sha256(response.content).hexdigest()}
-            return response.json()
-        for gw in active:live[gw]=get(f'event/{gw}/live/')
+        confirmed=confirmed_gameweeks(boot,fixtures)
+        fixture_events={f['id']:f['event'] for f in fixtures}
+        for gw in active:
+            live[gw]=fetch_official(session,f'event/{gw}/live/',receipts,historical=gw in confirmed)
         def resolve(pid,fid):
-            if pid not in histories:histories[pid]=get(f'element-summary/{pid}/')['history']
-            rows=[x for x in histories[pid] if x['fixture']==fid]
+            historical=fixture_events[fid] in confirmed
+            key=(pid,historical)
+            if key not in histories:
+                histories[key]=fetch_official(session,f'element-summary/{pid}/',receipts,historical=historical)['history']
+            rows=[x for x in histories[key] if x['fixture']==fid]
             if len(rows)!=1:raise ValueError('Official historical opponent unavailable')
             return rows[0]['opponent_team'],rows[0]['total_points']
         ep=score(boot,fixtures,live,captured,resolve)
