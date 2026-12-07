@@ -6,11 +6,7 @@ on:
       - '.github/workflows/native-publishing.yml'
   # Friday's three native reports only. Saturday and Sunday have separate routes.
   # UTC pairs cover America/New_York daylight saving; the local gate selects one.
-  schedule:
-    - cron: '15 9,10,15,16,20,21 * * 5'
-    - cron: '0 13,14,18,19,23 * * 5'
-    - cron: '0 0 * * 6'
-    - cron: '30 0,1 * * 6'
+  # Live weekly scheduling moved to weekly-publishing.yml. PR and manual checks retained.
   workflow_dispatch:
     inputs:
       action:
