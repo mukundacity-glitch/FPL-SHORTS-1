@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import re
+import unicodedata
 from pathlib import Path
 from zipfile import ZipFile
 from wc_fh_portrait import validate
@@ -11,6 +13,17 @@ CHIPS = {"free_hit": ("Free Hit", "fh_squad_plan"), "wildcard": ("Wildcard", "wc
 def close(a,b):
     if not math.isclose(float(a),float(b),rel_tol=1e-7,abs_tol=1e-6):
         raise ValueError("Original projection evidence does not reconcile")
+
+def same_player_name(model_name, selection_name):
+    """Accept an initial plus surname only after stable player IDs and facts agree."""
+    def normalized(value):
+        return re.findall(r"[a-z]+",unicodedata.normalize("NFKD",value).encode("ascii","ignore").decode().lower())
+    a,b=normalized(model_name),normalized(selection_name)
+    if a==b and a:return True
+    for full,short in ((a,b),(b,a)):
+        if len(full)>=2 and len(short)>=2 and len(short[0])==1 and full[0].startswith(short[0]) and full[1:]==short[1:]:
+            return True
+    return False
 
 def read_plan(report, chip, expected_gw):
     label, scene_type = CHIPS[chip]
@@ -45,7 +58,7 @@ def read_plan(report, chip, expected_gw):
     players=[]
     for pid,p in squad.items():
         selected_p=selected[pid]; e=projections[pid]
-        if (p["name"],p["position"],p["club"],p["cost_units"])!=(selected_p["name"],selected_p["position"],selected_p["club"],selected_p["price_tenths"]):
+        if (p["position"],p["club"],p["cost_units"])!=(selected_p["position"],selected_p["club"],selected_p["price_tenths"]) or not same_player_name(p["name"],selected_p["name"]):
             raise ValueError("Original player identity mismatch")
         wp={str(expected_gw):p["projected_points"]} if chip=="free_hit" else p["weekly_points"]
         close(wp[str(expected_gw)],e["expected_points"])

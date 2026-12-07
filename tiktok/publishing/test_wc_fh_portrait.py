@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from wc_fh_portrait import render, validate, W, H, VOICE_RATE
+from wc_fh_portrait import render, validate, W, H, VOICE_RATE, scene_seconds
 
 def fixture():
     players=[]
@@ -29,8 +29,14 @@ class PortraitTest(unittest.TestCase):
                 with Image.open(root/"output"/scene["file"]) as im:
                     self.assertEqual(im.size,(1080,1920))
                     self.assertEqual(im.mode,"RGB")
-                self.assertEqual(scene["rate"],"-10%")
+                self.assertEqual(scene["rate"],"+20%")
                 self.assertTrue(scene["narration"])
+    def test_audio_paced_scene_length(self):
+        self.assertEqual(scene_seconds(10,10),11)
+        self.assertGreaterEqual(scene_seconds(60,12),60*60/165)
+        self.assertGreater(scene_seconds(350,150),150)
+        with self.assertRaises(ValueError):scene_seconds(10,0)
+
     def test_bad_squad(self):
         p=fixture();p["players"].pop()
         with self.assertRaises(ValueError):validate(p)
@@ -48,7 +54,7 @@ class PortraitTest(unittest.TestCase):
             src=inspect.getsource(func)
             self.assertNotIn("atempo=",src)
             self.assertNotIn("crop=",src)
-        self.assertEqual(VOICE_RATE,"-10%")
+        self.assertEqual(VOICE_RATE,"+20%")
 
 if __name__=="__main__":
     unittest.main()
