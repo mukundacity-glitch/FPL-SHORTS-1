@@ -111,12 +111,16 @@ def allocate(durations):
     for i in range(len(frames)):frames[i]+=slack//len(frames)+int(i<slack%len(frames))
     return frames
 
-async def render(ep,out):
+async def render(ep,out,graphics_only=False):
     out.mkdir(parents=True,exist_ok=True)
     music,_=prepare()
     base,original=template('ELITE FPL',ROOT/'tiktok/day1_video1/assets/master.png')
     media=crest_assets(ep,out/'media')
     chapters=scenes(ep);durations=[];words=[]
+    for i,scene in enumerate(chapters):
+        board(ep,scene,base,original,media,1).save(out/f'preview-{i:02}.png')
+    (out/'episode.json').write_text(json.dumps(ep,indent=2))
+    if graphics_only:return
     for i,scene in enumerate(chapters):
         audio=out/f'speech-{i:02}.mp3'
         bounds=await synth({'speech':scene['speech'],'profile':'fixed'},audio)
@@ -147,5 +151,5 @@ async def render(ep,out):
     print(f'Verified {seconds:.2f}s; all ten club spotlights and source receipts present.')
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--out',type=Path,default=HERE/'output');args=parser.parse_args()
-    asyncio.run(render(build(),args.out))
+    parser=argparse.ArgumentParser();parser.add_argument('--out',type=Path,default=HERE/'output');parser.add_argument('--graphics-only',action='store_true');args=parser.parse_args()
+    asyncio.run(render(build(),args.out,args.graphics_only))
