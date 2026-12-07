@@ -17,6 +17,13 @@ control the current schedule.
 | Wednesday | Position Watch | 6 AM | 6 AM | 6 AM |
 | Wednesday | Most Bought | 1 PM | 1 PM | 1 PM |
 | Wednesday | Fixture Guide | 7 PM | 7 PM | 7 PM |
+| Thursday | Team xG by position | 7 AM | 7 AM | 7 AM |
+| Thursday | Defensive contribution | 1 PM | 1 PM | 1 PM |
+| Thursday | Team game state | 7 PM | 7 PM | 7 PM |
+| Friday | Chip strategy | 7 AM | 7 AM | 7 AM |
+| Friday | Opponent Exploit | 1 PM | 1 PM | 1 PM |
+
+There are 14 weekly videos (nine Monday–Wednesday plus five Thursday–Friday). No weekend delivery slots.
 
 GitHub produces fresh media and stages each edition during its own same-day
 window. An empty Buffer queue before that window is normal. PR and manual

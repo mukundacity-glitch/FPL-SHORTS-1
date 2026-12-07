@@ -2,6 +2,10 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from shorts.weekly_reports.catalog import REPORTS as NEW_REPORTS, ACTIVE
 
 NY = ZoneInfo("America/New_York")
 
@@ -36,7 +40,8 @@ REPORTS = (
     Report("sunday-watch",2,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
     Report("sunday-post37",2,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
     Report("sunday-post01",2,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
-)
+) + tuple(Report(key, NEW_REPORTS[key][0], (NEW_REPORTS[key][1],)*3, key,
+                 "shorts/weekly_reports", "shorts/weekly_reports/publish.py") for key in ACTIVE)
 
 def action(report, now, day=None, staged=False, container=False, verified=False):
     """Never move a social due time. Recalculate at actual execution, not cron time."""
