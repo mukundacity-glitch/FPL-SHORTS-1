@@ -62,7 +62,9 @@ def discover_report(folder,target,now,token):
         assets=[x for x in a.json()["artifacts"] if x["name"]==name and not x["expired"]]
         if len(assets)!=1:continue
         aid=int(assets[0]["id"])
-        if assets[0]["size_in_bytes"]>20_000_000:raise ValueError("Oversized original report")
+        if not 0<assets[0]["size_in_bytes"]<=20_000_000:
+            print(f"Skipping oversized report candidate from run {run['id']}; searching for verified matching report.")
+            continue
         d=github(f"actions/artifacts/{aid}/zip",token)
         if d.status_code not in (302,303):raise RuntimeError("Original report download not authorized")
         url=d.headers["Location"]
@@ -76,8 +78,11 @@ def discover_report(folder,target,now,token):
             with path.open("wb") as output:
                 for chunk in response.iter_content(65536):
                     total+=len(chunk)
-                    if total>20_000_000:raise ValueError("Oversized original report")
+                    if total>20_000_000:break
                     output.write(chunk)
+        if total>20_000_000:
+            path.unlink(missing_ok=True)
+            continue
         try:validate_report(path,target,now)
         except (ValueError,KeyError):continue
         return path,run["id"]
