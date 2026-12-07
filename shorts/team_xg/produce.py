@@ -27,6 +27,12 @@ def scenes(ep):
     result.append(dict(group=4,id=None,speech=f"{hi['name']} highest expected goals. {over['name']} most above expected; {under['name']} most below. Check minutes and fixtures. Historical finishing is not a forecast."))
     return result
 
+def speech_identity(ep,scene):
+    # The original notebook records each player's official FPL web_name.
+    # Scope to the narrated player, not guessed spellings or full names.
+    row=next((r for r in ep['rows'] if r['id']==scene['id']),None)
+    return {'elements':[{'id':p.get('id'),'web_name':p['name']} for p in (row['players'][:1] if row else [])]}
+
 def board(ep,scene,base,original,media,progress):
     # Keep all original page elements, font, colors, table geometry and branding.
     im=base.copy()
@@ -55,7 +61,7 @@ async def render(ep,out,graphics_only=False):
     if graphics_only:return
     for i,scene in enumerate(chapters):
         audio=out/f'speech-{i:02}.mp3'
-        bounds=await synth({'speech':scene['speech'],'profile':'fixed'},audio)
+        bounds=await synth({'speech':scene['speech'],'profile':'fixed'},audio,speech_identity(ep,scene))
         durations.append(duration(audio));words.append(bounds)
     frames=allocate(durations);clips=[];timeline=[];cursor=0
     for i,(scene,n) in enumerate(zip(chapters,frames)):

@@ -2,7 +2,8 @@ import unittest
 from datetime import datetime,timezone
 from PIL import Image
 from data import engine
-from produce import scenes,allocate,TOTAL,board
+from produce import scenes,allocate,TOTAL,board,speech_identity
+from tts_narration import prepare_tts
 from publish import slot,edition
 
 class Tests(unittest.TestCase):
@@ -29,6 +30,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(board(ep,chapters[0],base,base,{},1).tobytes(),base.tobytes())
         pic=board(ep,chapters[1],base,base,{},1)
         self.assertEqual(pic.crop((0,0,1080,224)).tobytes(),base.crop((0,0,1080,224)).tobytes())
+    def test_official_initialled_web_name(self):
+        ep={'rows':[{'id':1,'players':[{'id':17,'name':'N.Jackson'}]}]}
+        scene={'id':1,'speech':'N.Jackson leads.'}
+        self.assertTrue(prepare_tts(scene['speech'],speech_identity(ep,scene))['validation_passed'])
     def test_thursday_slot(self):
         for month,day,hour in [(12,10,12),(7,9,11)]:
             due=slot(datetime(2026,month,day,9,tzinfo=timezone.utc))
