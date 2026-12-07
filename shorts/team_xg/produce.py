@@ -1,104 +1,38 @@
-"""Vortex-native portrait xG report: all twenty clubs in four animated boards."""
-import asyncio
-import argparse
-import json
-import math
-import subprocess
-import sys
+"""Exact notebook page, animated row highlights and measured Ryan narration."""
+import asyncio,argparse,json,math,subprocess,sys
 from pathlib import Path
-from PIL import ImageDraw
-
+from PIL import Image,ImageDraw
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
 sys.path.append(str(ROOT/'tiktok/day1_video1'))
-from render import template,text,paste,download_image,sha,synth,duration
+from render import sha,synth,duration
 from prepare_assets import prepare
-from data import build,TITLE,sha_obj
-
+from data import build
 W,H,FPS=1080,1920,30
 TOTAL=178*FPS
-WHITE='#F3F8FF';MUTED='#B5CADF';CYAN='#5CE4FF';GOLD='#FFDA65'
-HIGH='#FF7189';LOW='#6DE0A2';PANEL='#10243B'
-LOCKED=((0,0,400,170),(804,0,W,170),(0,1780,W,H))
 
-def run(*args):
-    subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
+def run(*args):subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
 
-COLORS=('#20C65C','#167AEF','#FF9A29','#9C52D9')
 def scenes(ep):
     rows=ep['rows']
-    high=rows[0];above=max(rows,key=lambda r:r['delta']);below=min(rows,key=lambda r:r['delta'])
-    coverage="Some matches still to play. " if ep['provisional'] else ""
-    result=[dict(group=0,id=None,speech=f"Through gameweek {ep['gameweek']}. {coverage}Expected goals measure shot quality. Compare actual goals, position shares and leading players.")]
-    labels=('Forwards','Midfielders','Defenders','Goalkeepers')
+    coverage='Some matches still to play. ' if ep['pending_matches'] else ''
+    result=[dict(group=0,id=None,speech=f"Through gameweek {ep['gameweek']}. {coverage}Expected goals measure shot quality. Compare goals, positions and the leading players.")]
+    labels={'forwards':'Forwards','midfielders':'Midfielders','defenders':'Defenders','goalkeepers':'Goalkeepers'}
     for i,r in enumerate(rows):
-        leader=r['leader']
-        if leader:
-            pos=max(range(4),key=lambda j:r['parts'][j])
-            speech=f"{r['name']}, {r['xg']:.1f} expected, {r['goals']} scored. {labels[pos]} {r['shares'][pos]:.0f} percent. {leader['name']} leads."
-        else:
-            speech=f"{r['name']}, no recorded expected goals in completed matches."
-        result.append(dict(group=i//5,id=r['id'],speech=speech))
-    result.append(dict(group=4,id=None,speech=f"{high['name']} lead on shot quality. {above['name']} most above expected; {below['name']} most below. Check minutes and upcoming fixtures before transfers. Past finishing is not a forecast."))
+        pos=max(r['shares'],key=r['shares'].get)
+        picks=r['players']
+        lead=f" {picks[0]['name']} leads." if picks else ''
+        result.append(dict(group=i//5,id=r['id'],speech=f"{r['name']}, {r['xg']:.1f} expected, {r['goals']} scored. {labels[pos]} {r['shares'][pos]:.0f} percent."+lead))
+    hi=rows[0];over=max(rows,key=lambda r:r['delta']);under=min(rows,key=lambda r:r['delta'])
+    result.append(dict(group=4,id=None,speech=f"{hi['name']} highest expected goals. {over['name']} most above expected; {under['name']} most below. Check minutes and fixtures. Historical finishing is not a forecast."))
     return result
 
-def crest_assets(ep,out):
-    out.mkdir(parents=True,exist_ok=True);receipts={}
-    for r in ep['rows']:
-        dest=out/f"crest-{r['code']}.png"
-        for size in (100,70):
-            url=f"https://resources.premierleague.com/premierleague/badges/{size}/t{r['code']}.png"
-            try:
-                download_image(url,dest)
-                receipts[str(r['id'])]={'path':str(dest),'url':url,'sha256':sha(dest)}
-                break
-            except Exception:continue
-        else:raise ValueError('Official crest unavailable: '+r['name'])
-    return receipts
-
 def board(ep,scene,base,original,media,progress):
-    im=base.copy();d=ImageDraw.Draw(im);center=480
-    text(d,(center,194),'TEAM xG BY POSITION',52,WHITE,812,'mt')
-    text(d,(center,265),f"GW1–{ep['gameweek']}  •  "+('PROVISIONAL' if ep['provisional'] else 'COMPLETED FIXTURES'),30,GOLD,810,'mt')
-    text(d,(center,320),'SHOT xG  •  GOALS  •  GOALS MINUS xG',29,MUTED,810,'mt')
-    if scene['group']<4:
-        rows=ep['rows'][scene['group']*5:scene['group']*5+5]
-        for i,r in enumerate(rows):
-            y=382+219*i
-            active=scene['id']==r['id']
-            d.rounded_rectangle((52,y,904,y+207),radius=17,fill='#23445E' if active else PANEL,outline=GOLD if active else CYAN,width=4 if active else 2)
-            if active:d.polygon(((57,y+76),(57,y+96),(69,y+86)),fill=GOLD)
-            paste(im,media[str(r['id'])]['path'],(68,y+10,55,55))
-            text(d,(134,y+10),f"#{r['rank']}  {r['name']}",33,WHITE,340)
-            text(d,(885,y+10),f"{r['xg']:.1f} | {r['goals']} | {r['delta']:+.1f}",32,LOW if r['delta']>=0 else HIGH,420,'rt')
-            text(d,(72,y+62),'FORWARD / MID / DEF / GK',23,MUTED,802)
-            x=72;whole=sum(r['parts'])
-            for n,c in zip(r['parts'],COLORS):
-                w=round(800*n/max(1,whole)*progress)
-                if w:d.rectangle((x,y+92,x+w-1,y+126),fill=c)
-                x+=w
-            text(d,(72,y+133),'   /   '.join(f'{v:.1f}%' for v in r['shares']),28,WHITE,810)
-            p=r['leader']
-            label=f"TOP xG: {p['name']}   {p['xg']:.1f} ({p['share']:.1f}%)" if p else 'No recorded xG'
-            text(d,(72,y+169),label,29,GOLD,810)
-    else:
-        rows=ep['rows']
-        for i,(label,r,value) in enumerate([
-            ('HIGHEST xG',rows[0],f"{rows[0]['xg']:.1f}"),
-            ('MOST ABOVE xG',max(rows,key=lambda r:r['delta']),None),
-            ('MOST BELOW xG',min(rows,key=lambda r:r['delta']),None)]):
-            y=420+i*295
-            d.rounded_rectangle((52,y,904,y+255),radius=24,fill=PANEL,outline=CYAN,width=3)
-            paste(im,media[str(r['id'])]['path'],(82,y+78,110,110))
-            text(d,(480,y+18),label,40,GOLD,790,'mt')
-            text(d,(230,y+78),r['name'],42,WHITE,640)
-            text(d,(230,y+140),value or f"{r['delta']:+.1f}",60,WHITE,640)
-        text(d,(center,1350),'Historical shot quality, not a forecast.',32,MUTED,810,'mt')
-    text(d,(center,1510),'FWD GREEN   MID BLUE   DEF ORANGE   GK PURPLE',23,WHITE,810,'mt')
-    text(d,(center,1550),f"{ep['fixture_count']} completed fixtures | Official FPL",27,MUTED,810,'mt')
-    text(d,(center,1590),ep['source_as_of'][:16].replace('T',' ')+' UTC snapshot',25,MUTED,810,'mt')
-    for box in LOCKED:
-        if im.crop(box).tobytes()!=original.crop(box).tobytes():raise ValueError('Protected branding changed')
+    # Keep all original page elements, font, colors, table geometry and branding.
+    im=base.copy()
+    if scene['id'] is not None:
+        y=258+(scene['id']-1)*73
+        ImageDraw.Draw(im).rounded_rectangle((20,y+1,1060,y+72),radius=4,outline='#D49B00',width=max(2,round(4*progress)))
     return im
 
 def allocate(durations):
@@ -111,8 +45,9 @@ def allocate(durations):
 async def render(ep,out,graphics_only=False):
     out.mkdir(parents=True,exist_ok=True)
     music,_=prepare()
-    base,original=template('ELITE FPL',ROOT/'tiktok/day1_video1/assets/master.png')
-    media=crest_assets(ep,out/'media')
+    original=Image.open(out/'notebook/xG/1.png').convert('RGB')
+    base=original.resize((W,H),Image.Resampling.LANCZOS)
+    media={}
     chapters=scenes(ep);durations=[];words=[]
     for i,scene in enumerate(chapters):
         board(ep,scene,base,original,media,1).save(out/f'preview-{i:02}.png')
@@ -149,4 +84,4 @@ async def render(ep,out,graphics_only=False):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--out',type=Path,default=HERE/'output');parser.add_argument('--graphics-only',action='store_true');args=parser.parse_args()
-    asyncio.run(render(build(),args.out,args.graphics_only))
+    asyncio.run(render(build(args.out),args.out,args.graphics_only))

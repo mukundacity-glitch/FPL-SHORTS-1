@@ -1,0 +1,7 @@
+-r ../../tiktok/day1_video1/requirements.txt
+numpy
+pandas
+matplotlib
+playwright==1.55.0
+scipy
+ipython

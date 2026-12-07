@@ -4,10 +4,12 @@ on:
     branches: [main]
     paths:
       - 'shorts/team_xg/**'
+      - 'shorts/unified_reports/**'
       - '.github/workflows/team-xg-preview.yml'
   pull_request:
     paths:
       - 'shorts/team_xg/**'
+      - 'shorts/unified_reports/**'
       - '.github/workflows/team-xg-preview.yml'
   workflow_dispatch:
 permissions:
@@ -27,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg fonts-dejavu-core
-          python -m pip install -r tiktok/day1_video1/requirements.txt
+          python -m pip install -r shorts/team_xg/requirements.txt
       - name: Verify data, graphics and schedule contracts
         working-directory: shorts/team_xg
         run: python -m unittest -v
@@ -40,6 +42,8 @@ jobs:
           path: |
             shorts/team_xg/output/preview-*.png
             shorts/team_xg/output/episode.json
+            shorts/team_xg/output/notebook/xG/1.png
+            shorts/team_xg/output/notebook/xG/1.layout.json
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4

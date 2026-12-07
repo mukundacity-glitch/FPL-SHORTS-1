@@ -34,14 +34,18 @@ def package(root,due,now):
         raise ValueError("Media or source integrity failure")
     if sha_obj({k:v for k,v in ep.items() if k!="source_sha256"})!=ep["source_sha256"]:raise ValueError("Source checksum mismatch")
     rows=ep["rows"]
-    if rows!=sorted(rows,key=lambda t:(-t["xg"],t["name"])) or len({t["id"] for t in rows})!=20:
+    if any(a["xg"]<b["xg"] for a,b in zip(rows,rows[1:])) or len({t["id"] for t in rows})!=20:
         raise ValueError("Invalid complete season ranking")
     if [s["id"] for s in audit["timeline"]]!=[None]+[r["id"] for r in rows]+[None] or [s["group"] for s in audit["timeline"]]!=[0]+[i//5 for i in range(20)]+[4]:
         raise ValueError("Missing club boards or summary")
-    if any(r["rank"]!=i or sum(r["parts"])!=round(r["xg"]*100) for i,r in enumerate(rows,1)):
+    if any(r["rank"]!=i or r["xg"]<0 or (r["xg"]>0 and abs(sum(r["shares"].values())-100)>0.01) for i,r in enumerate(rows,1)):
         raise ValueError("Invalid xG ranking")
     if any(not s["speech"] or s["audio_seconds"]>s["end"]-s["start"] for s in audit["timeline"]):
         raise ValueError("Incomplete measured narration")
+    from data import digest as file_digest
+    from shorts.unified_reports.engine import HASHES
+    if ep["notebook_hashes"]!=HASHES or ep["graphics_sha256"]!=file_digest(root/"notebook/xG/1.png") or ep["layout_sha256"]!=file_digest(root/"notebook/xG/1.layout.json"):
+        raise ValueError("Original notebook graphics integrity failed")
     if audit["frames"]!=5340 or not 177.9<=audit["seconds"]<=180:raise ValueError("Wrong duration audit")
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(video)]))
     v=next(s for s in probe["streams"] if s["codec_type"]=="video")
