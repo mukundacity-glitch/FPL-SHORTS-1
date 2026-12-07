@@ -37,12 +37,15 @@ def download_image(url,path):
         im.load()
         if min(im.size)<60:raise ValueError('Image resolution too small')
         im.convert('RGBA').save(path)
-def assets(a,directory):
+def assets(a,directory,allow_missing_photo=False):
     directory.mkdir(parents=True,exist_ok=True);manifest={}
     for pid,p in a['players'].items():
         code=int(p['code']);team=int(p['team_code']);photo=directory/f'player_{int(pid)}_{code}_{team}.png';badge=directory/f'team_{team}.png'
         urls=[f'https://resources.premierleague.com/premierleague25/photos/players/{size}/{code}.png' for size in ('500x500','250x250')]
         crest=[f'https://raw.githubusercontent.com/mukundacity-glitch/Telegram-Bot/962a1ac7f5d4a51fea9419065582bb5c20584416/.fpl-reports/assets/crests/official/t{team}.png',f'https://resources.premierleague.com/premierleague/badges/70/t{team}.png']
+        if allow_missing_photo:
+            urls += [f'https://resources.premierleague.com/premierleague/photos/players/250x250/p{code}.png', f'https://resources.premierleague.com/premierleague/photos/players/110x140/p{code}.png']
+        photo_available=True
         for path,candidates,kind in [(photo,urls,'photo'),(badge,crest,'crest')]:
             receipt=path.with_suffix('.json');valid=False
             if path.is_file() and receipt.is_file():
@@ -55,8 +58,13 @@ def assets(a,directory):
                     try:
                         download_image(url,path);receipt.write_text(json.dumps({'url':url,'sha256':sha(path)}));valid=True;break
                     except (requests.RequestException,OSError,ValueError):continue
-            if not valid:raise RuntimeError(f'Mandatory official {kind} unavailable for {p["name"]}; no substitute image.')
-        manifest[pid]={'photo':str(photo),'crest':str(badge),'photo_receipt':json.loads(photo.with_suffix('.json').read_text()),'crest_receipt':json.loads(badge.with_suffix('.json').read_text())}
+            if not valid:
+                if kind=='photo' and allow_missing_photo:
+                    photo_available=False
+                    print(f'Official photo unavailable for {p["name"]}; use explicitly labelled text-only portrait area.')
+                    continue
+                raise RuntimeError(f'Mandatory official {kind} unavailable for {p["name"]}; no substitute image.')
+        manifest[pid]={'photo':str(photo) if photo_available else None,'crest':str(badge),'photo_receipt':json.loads(photo.with_suffix('.json').read_text()) if photo_available else {'status':'official_photo_unavailable','player_code':code},'crest_receipt':json.loads(badge.with_suffix('.json').read_text())}
         if p.get('fixtures'):
             fixture_rows=[]
             for fixture in p['fixtures']:
