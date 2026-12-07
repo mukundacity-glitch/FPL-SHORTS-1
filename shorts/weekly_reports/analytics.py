@@ -870,19 +870,17 @@ def load_game_state_data(boot, gw, cache_dir, fixtures=None):
     archive = Path(cache_dir) / "verified_fotmob_events"
     day_cache: dict = {}
     totals = {n: {"winning": 0.0, "drawing": 0.0, "losing": 0.0, "matches": 0} for n in team_names.values()}
-    newly_fetched = 0
     failures = []
     for fixture in sorted(requested, key=lambda item: item["kickoff_time"]):
         home, away = team_names[fixture["team_h"]], team_names[fixture["team_a"]]
         expected = (int(fixture["team_h_score"]), int(fixture["team_a_score"]))
-        was_cached = (archive / f"fpl_{fixture['id']}.json").exists()
+        before = day_cache.get("lookup_counts", {}).get("provider", 0)
         try:
             minutes = _verified_fotmob_fixture(fixture, home, away, expected, names, day_cache, archive)
         except (ValueError, KeyError, TypeError, RuntimeError, requests.RequestException) as error:
             failures.append(f"fixture {fixture['id']} ({home} {expected[0]}-{expected[1]} {away}): {error}")
             continue
-        if not was_cached:
-            newly_fetched += 1
+        if day_cache["lookup_counts"]["provider"] > before:
             time.sleep(0.5)
         totals[home]["winning"] += minutes["winning"]
         totals[home]["drawing"] += minutes["drawing"]
@@ -911,8 +909,10 @@ def load_game_state_data(boot, gw, cache_dir, fixtures=None):
     output.attrs["verified_fixture_count"] = len(requested)
     output.attrs["matches_by_team"] = {r["team"]: r["matches"] for r in rows}
     output.attrs["providers"] = sorted(day_cache.get("used") or {"unknown"})
-    print(f"GAME STATE: {len(requested)} fixtures verified ({newly_fetched} newly fetched, "
-          f"{len(requested) - newly_fetched} from the verified timeline cache). Sources used: {', '.join(output.attrs['providers'])}.")
+    counts=day_cache["lookup_counts"]
+    print(f"GAME STATE: {len(requested)} fixtures verified; {counts['provider']} fetched, "
+          f"{counts['cache']} validated from cache, {counts['goalless']} official goalless finals. "
+          f"Sources: {', '.join(output.attrs['providers'])}.")
     return output
 
 def human_caption(body, tags):
@@ -1847,8 +1847,10 @@ def _verified_fotmob_fixture(fixture: dict, home: str, away: str, expected: tupl
     the goals must reproduce the official FPL score before they are used or stored."""
     archive.mkdir(parents=True, exist_ok=True)
     used = day_cache.setdefault("used", set())
+    counts = day_cache.setdefault("lookup_counts", Counter())
     if expected == (0, 0):
         # An official goalless final has exactly one possible regulation timeline.
+        counts["goalless"] += 1
         used.add("FPL 0-0 final")
         return _timeline_from_verified_goals([], expected)
     fixture_id = str(fixture["id"])
@@ -1865,6 +1867,7 @@ def _verified_fotmob_fixture(fixture: dict, home: str, away: str, expected: tupl
                     and tuple(cached.get("score", [])) == expected and cached.get("kickoff") == fixture.get("kickoff_time")
                     and cached.get("provider") in GOAL_SOURCES and cached.get("schema_version") == 2):
                 minutes = _timeline_from_verified_goals(cached["goals"], expected)
+                counts["cache"] += 1
                 used.add(str(cached["provider"]))
                 return minutes
         except (ValueError, OSError, KeyError, TypeError):
@@ -1895,6 +1898,7 @@ def _verified_fotmob_fixture(fixture: dict, home: str, away: str, expected: tupl
         temp = cache_path.with_suffix(".tmp")
         temp.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(cache_path)
+        counts["provider"] += 1
         used.add(name)
         return minutes
     raise ValueError("no source could verify this match -> " + " | ".join(errors)[:400])
