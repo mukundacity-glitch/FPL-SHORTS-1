@@ -158,7 +158,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        report: [thursday-team-xg]
+        report: [thursday-team-xg, thursday-defcon]
     steps:
       - uses: actions/checkout@v4
         with:

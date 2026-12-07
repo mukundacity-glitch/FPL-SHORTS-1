@@ -18,6 +18,7 @@ control the current schedule.
 | Wednesday | Most Bought | 1 PM | 1 PM | 1 PM |
 | Wednesday | Fixture Guide | 7 PM | 7 PM | 7 PM |
 | Thursday | Team xG by position | 7 AM | 7 AM | 7 AM |
+| Thursday | Defensive contribution | 1 PM | 1 PM | 1 PM |
 
 GitHub produces fresh media and stages each edition during its own same-day
 window. An empty Buffer queue before that window is normal. PR and manual

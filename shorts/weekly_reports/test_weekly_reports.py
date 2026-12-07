@@ -32,6 +32,20 @@ class Contract(unittest.TestCase):
             self.assertEqual(len(chapters({'report':'thursday-team-xg','meta':meta,'rows':layout['rows']})),22)
             layout['rows']['club_crests']=19
             with self.assertRaisesRegex(ValueError,'badges'):validate('thursday-team-xg',meta,layout)
+    def test_catalog_is_owner_plan_not_arbitrary_new_slots(self):
+        self.assertEqual([(key,*spec[:2]) for key,spec in REPORTS.items()],[
+            ('thursday-team-xg',3,7),('thursday-defcon',3,13),
+            ('thursday-game-state',3,19),('friday-chips',4,7),('friday-opponent-exploit',4,13)])
+
+    def test_defensive_contribution_is_not_a_points_total(self):
+        boot={'teams':[{'id':1,'name':'Club','short_name':'CLB','code':1}],
+              'elements':[dict(id=2,team=1,element_type=2,minutes=90,defensive_contribution=12,web_name='A'),
+                          dict(id=3,team=1,element_type=3,minutes=45,defensive_contribution=3,web_name='B')]}
+        total,_,players,_=a.defcon_team_data(boot)
+        self.assertEqual(total.iloc[0].actions,15)
+        self.assertEqual(total.iloc[0].actions90,10)
+        self.assertEqual(players['Club'][0]['name'],'A')
+
     def test_all_five_slots_both_seasons_and_keys(self):
         for month,thursday in ((12,10),(7,9)):
             keys=[]
