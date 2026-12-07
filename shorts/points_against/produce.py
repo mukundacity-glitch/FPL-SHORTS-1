@@ -10,7 +10,7 @@ from PIL import ImageDraw
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
-sys.path.insert(0,str(ROOT/'tiktok/day1_video1'))
+sys.path.append(str(ROOT/'tiktok/day1_video1'))
 from render import template,text,paste,download_image,sha,synth,duration
 from prepare_assets import prepare
 from data import build,TITLE,sha_obj
