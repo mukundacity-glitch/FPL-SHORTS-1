@@ -14,7 +14,9 @@ LEFT, RIGHT = 64, 916  # reserve platform controls on the right
 WHITE, MUTED, GOLD, MINT = "#F4F6FF", "#A7B8CC", "#F6CE77", "#65E3BA"
 POSITIONS = ("GK", "DEF", "MID", "FWD")
 VOICE = "en-GB-RyanNeural"
-VOICE_RATE = "-10%"
+VOICE_RATE = "+20%"  # 1.2x normal Ryan speech, never compressed from long-form audio
+SCENE_PAUSE = 1.0
+MAX_EFFECTIVE_WPM = 165
 
 def validate(plan):
     if plan["chip"] not in ("Wildcard", "Free Hit"):
@@ -162,6 +164,12 @@ def render(plan, out, assets=None):
     (out/"scenes.json").write_text(json.dumps({"model":plan["model"],"scenes":manifest},indent=2),encoding="utf-8")
     return manifest
 
+def scene_seconds(words, speech_seconds):
+    """Let the scene breathe; never shorten or accelerate its narration."""
+    if words<=0 or not math.isfinite(speech_seconds) or speech_seconds<=0:
+        raise ValueError("Missing measured narration")
+    return max(speech_seconds+SCENE_PAUSE, words*60/MAX_EFFECTIVE_WPM)
+
 def make_preview(out, scenes, target):
     """Render audio-paced native scenes to a local MP4; never publish."""
     import asyncio
@@ -170,22 +178,24 @@ def make_preview(out, scenes, target):
     work=out/"preview_work"
     work.mkdir(exist_ok=True)
     common=["ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y"]
-    clips=[]
+    clips=[]; timing=[]
     for index,scene in enumerate(scenes):
         audio=work/f"{index:02}.mp3"
         asyncio.run(edge_tts.Communicate(scene["narration"],VOICE,rate=VOICE_RATE).save(str(audio)))
         duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
             "-of","default=noprint_wrappers=1:nokey=1",str(audio)]))
         words=len(scene["narration"].split())
-        if not 0 < duration < 60 or words/duration*60 > 165:
-            raise ValueError("Narration exceeds comfortable pace")
-        seconds=duration+0.75
+        seconds=scene_seconds(words,duration)
+        pause=seconds-duration
+        timing.append({"scene":index,"voice":VOICE,"rate":VOICE_RATE,"words":words,
+                       "audio_seconds":duration,"pause_seconds":pause,"scene_seconds":seconds})
         clip=work/f"{index:02}.mp4"
         subprocess.run(common+["-loop","1","-framerate","30","-i",str(out/scene["file"]),"-i",str(audio),
-            "-vf","setsar=1,format=yuv420p","-af","apad=pad_dur=0.75","-t",str(seconds),"-c:v","libx264",
+            "-vf","setsar=1,format=yuv420p","-af",f"apad=pad_dur={pause:.6f}","-t",str(seconds),"-c:v","libx264",
             "-preset","fast","-crf","19","-c:a","aac","-ar","48000","-ac","2","-movflags","+faststart",
             str(clip)],check=True,timeout=180)
         clips.append(clip)
+    (out/"narration-timing.json").write_text(json.dumps({"voice":VOICE,"rate":VOICE_RATE,"scenes":timing,"total_seconds":sum(t["scene_seconds"] for t in timing)},indent=2))
     listing=work/"concat.txt"
     listing.write_text("\n".join("file '"+c.name+"'" for c in clips)+"\n")
     subprocess.run(common+["-f","concat","-safe","1","-i",str(listing),"-c","copy","-movflags","+faststart",
