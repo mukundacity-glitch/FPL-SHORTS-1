@@ -4,7 +4,8 @@ from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from PIL import Image
-from data import score
+from data import score,confirmed_gameweeks,fetch_official
+from unittest.mock import Mock
 from produce import scenes,allocate,board,TOTAL
 from publish import slot,freshness,edition
 
@@ -28,6 +29,35 @@ def sample():
     return b,fixtures,{1:{'elements':players}}
 
 class Tests(unittest.TestCase):
+    def test_cache_policy_only_accepts_confirmed_history(self):
+        b,f,_=sample()
+        b['events'][0]['finished']=True
+        self.assertEqual(confirmed_gameweeks(b,f),{1})
+        b['events'][0]['data_checked']=False
+        self.assertEqual(confirmed_gameweeks(b,f),set())
+        b['events'][0]['data_checked']=True
+        f[0]['finished']=False
+        self.assertEqual(confirmed_gameweeks(b,f),set())
+
+    def test_historical_cache_and_mutable_retry(self):
+        def response(age):
+            r=Mock();r.headers={'Age':str(age)};r.content=b'{"elements":[]}'
+            r.json.return_value={'elements':[]}
+            return r
+        session=Mock();session.get.return_value=response(86400)
+        receipts={}
+        self.assertEqual(fetch_official(session,'event/1/live/',receipts,historical=True,sleep=Mock()),{'elements':[]})
+        self.assertEqual(receipts['event/1/live/']['cache_policy'],'confirmed_history')
+        self.assertEqual(session.get.call_count,1)
+        session.reset_mock();session.get.side_effect=[response(7200),response(20)]
+        fetch_official(session,'event/14/live/',receipts,sleep=Mock())
+        self.assertEqual(session.get.call_count,2)
+        self.assertIn('no-cache',session.get.call_args.kwargs['headers']['Cache-Control'])
+        self.assertEqual(receipts['event/14/live/']['cache_age_seconds'],20)
+        session.get.side_effect=[response(7200)]*3
+        with self.assertRaisesRegex(ValueError,'still stale after retries'):
+            fetch_official(session,'event/14/live/',receipts,sleep=Mock())
+
     def test_exact_points_against_and_historical_team(self):
         b,f,l=sample();ep=score(b,f,l,NOW)
         by={r['id']:r for r in ep['rows']}
