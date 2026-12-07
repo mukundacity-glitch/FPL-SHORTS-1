@@ -64,7 +64,8 @@ class DeliveryTests(unittest.TestCase):
         self.state.read.side_effect=self.receipts.get
         self.buffer=Mock()
         self.ig=Mock()
-        self.ig.find.return_value={"id":"ig","permalink":"https://instagram.com/p/test/"}
+        self.ig.find.return_value={"id":"ig","permalink":"https://instagram.com/p/test/",
+                                       "timestamp":self.r.due(self.day)[-1].isoformat()}
         self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-09T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24]}]
                    for platform,channel in __import__("native").CHANNELS.items()}
         self.buffer.posts.side_effect=lambda channel,*args:self.rows[channel]
@@ -79,6 +80,19 @@ class DeliveryTests(unittest.TestCase):
         rows.append(dict(rows[0]))
         with self.assertRaises(ValueError):
             weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+    def test_wrong_instagram_window_is_not_confirmed(self):
+        due=self.r.due(self.day)[-1]
+        for offset in (timedelta(seconds=-1),timedelta(minutes=15,seconds=1),timedelta(days=-7)):
+            with self.subTest(offset=offset):
+                self.ig.find.return_value["timestamp"]=(due+offset).isoformat()
+                with self.assertRaisesRegex(ValueError,"outside the configured window"):
+                    weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+
+    def test_instagram_missing_timestamp_is_not_confirmed(self):
+        del self.ig.find.return_value["timestamp"]
+        with self.assertRaisesRegex(ValueError,"missing or invalid"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+
     def test_no_late_submission(self):
         with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)),patch.object(weekly_runner,"run_publisher") as pub:
             with self.assertRaisesRegex(ValueError,"Missed staging cutoff"):

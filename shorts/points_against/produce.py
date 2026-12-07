@@ -30,7 +30,6 @@ def scenes(ep):
     for group in ('top','bottom'):
         for tid in ep[group]:
             r=rows[tid]
-            group_text='most' if group=='top' else 'fewest'
             speech=(f"{r['name']}, {r['points']} points against. Opponents scored {r['goals_against']} goals and kept "
                     f"{r['opp_clean_sheets']} clean sheets in {r['matches']} games.")
             result.append(dict(group=group,id=tid,speech=speech))
@@ -58,48 +57,53 @@ def board(ep,scene,base,original,media,progress):
     top=scene['group']=='top'
     rows={r['id']:r for r in ep['rows']}
     selected=rows.get(scene['id'])
-    # Custom Vortex analysis layout; the reference screenshot is never used as artwork.
-    text(d,(540,190),'ELITE FPL POINTS AGAINST',46,WHITE,980,'mt')
-    text(d,(540,249),'THIS SEASON',43,GOLD,750,'mt')
-    for radius in (32,22,10):d.ellipse((935-radius,250-radius,935+radius,250+radius),outline=CYAN,width=4)
-    text(d,(540,306),f"GW1–{ep['gameweek']}  •  "+('PROVISIONAL' if ep['provisional'] else 'OFFICIAL MATCH TOTALS'),27,MUTED,950,'mt')
-    d.rounded_rectangle((42,360,1038,1115),radius=25,fill=PANEL,outline=accent,width=3)
-    text(d,(540,387),'TOP 5 • MOST POINTS ALLOWED' if top else 'BOTTOM 5 • FEWEST POINTS ALLOWED',33,accent,936,'mt')
+    # The approved header/footer remain unchanged. Reserve the right-side rail
+    # and lower caption space used by portrait players for added analysis content.
+    center=480
+    text(d,(center,194),'ELITE FPL POINTS AGAINST',46,WHITE,800,'mt')
+    text(d,(center,249),'THIS SEASON',43,GOLD,750,'mt')
+    text(d,(center,306),f"GW1–{ep['gameweek']}  •  "+('PROVISIONAL' if ep['provisional'] else 'OFFICIAL MATCH TOTALS'),30,MUTED,800,'mt')
+    d.rounded_rectangle((52,360,904,1058),radius=25,fill=PANEL,outline=accent,width=3)
+    text(d,(center,384),'TOP 5  •  MOST POINTS ALLOWED' if top else 'BOTTOM 5  •  FEWEST POINTS ALLOWED',34,accent,806,'mt')
     scale=max(r['points'] for r in ep['rows'])
     for i,tid in enumerate(ep[scene['group']]):
-        r=rows[tid];y=454+126*i;active=selected is not None and selected['id']==tid
-        d.rounded_rectangle((62,y,1018,y+115),radius=15,fill='#23445E' if active else '#182F47',outline=accent if active else '#2A4157',width=3 if active else 1)
-        text(d,(81,y+20),f"#{r['rank']:02}",30,accent,85)
-        paste(im,media[str(tid)]['path'],(170,y+13,68,68))
-        text(d,(260,y+12),r['name'],38,WHITE,570)
-        text(d,(995,y+11),f"{r['points']:,}",48,WHITE,170,'rt')
-        text(d,(260,y+57),f"{r['per_match']:.1f} / match",24,MUTED,500)
-        width=round(715*r['points']/max(1,scale)*progress)
-        d.rounded_rectangle((260,y+93,975,y+104),radius=5,fill='#354C62')
-        if width>0:d.rounded_rectangle((260,y+93,260+width,y+104),radius=5,fill=accent)
-    d.rounded_rectangle((42,1140,1038,1690),radius=24,fill='#091B30',outline=accent,width=3)
+        r=rows[tid];y=446+118*i;active=selected is not None and selected['id']==tid
+        d.rounded_rectangle((69,y,887,y+103),radius=15,fill='#23445E' if active else '#182F47',outline=accent if active else '#2A4157',width=3 if active else 1)
+        if active:
+            # A shape, not just a color change, identifies the narrated row.
+            d.polygon(((83,y+42),(83,y+63),(95,y+52)),fill=WHITE)
+        text(d,(106,y+15),f"#{r['rank']:02}",28,accent,76)
+        paste(im,media[str(tid)]['path'],(178,y+13,64,64))
+        text(d,(255,y+9),r['name'],38,WHITE,452)
+        text(d,(866,y+8),f"{r['points']:,}",47,WHITE,147,'rt')
+        text(d,(255,y+54),f"{r['per_match']:.1f} / match",28,MUTED,452)
+        width=round(605*r['points']/max(1,scale)*progress)
+        d.rounded_rectangle((255,y+84,860,y+95),radius=5,fill='#354C62')
+        if width>0:d.rounded_rectangle((255,y+84,255+width,y+95),radius=5,fill=accent)
+    d.rounded_rectangle((52,1080,904,1578),radius=24,fill='#091B30',outline=accent,width=3)
     if selected:
         r=selected
-        text(d,(540,1164),r['name'].upper(),45,accent,930,'mt')
-        text(d,(540,1222),f"{r['matches']} MATCHES  •  {r['per_match']:.1f} FPL PTS / MATCH",27,MUTED,940,'mt')
+        text(d,(center,1098),'CLUB SPOTLIGHT',29,accent,806,'mt')
+        text(d,(center,1137),r['name'].upper(),45,WHITE,806,'mt')
+        text(d,(center,1192),f"{r['matches']} MATCHES  •  {r['per_match']:.1f} FPL PTS / MATCH",30,MUTED,810,'mt')
         cells=[('Goals conceded',r['goals_against']),('Opponent clean sheets',r['opp_clean_sheets']),
                ('Opponent goal/assist pts',r['goal_assist_points']),('Opponent bonus points',r['bonus_points'])]
         for i,(label,value) in enumerate(cells):
-            x=63+480*(i%2);y=1275+145*(i//2)
-            d.rounded_rectangle((x,y,x+459,y+130),radius=12,fill='#19334C')
-            text(d,(x+15,y+12),label,27,MUTED,430)
-            text(d,(x+15,y+52),f"{value:,}",56,WHITE,430)
-        text(d,(540,1585),f"League average: {ep['league_per_match']:.1f} points / club / match",26,CYAN,930,'mt')
-        text(d,(540,1632),'Actual opposition FPL returns, not predicted points.',23,MUTED,930,'mt')
+            x=72+412*(i%2);y=1242+122*(i//2)
+            d.rounded_rectangle((x,y,x+396,y+108),radius=12,fill='#19334C')
+            text(d,(x+15,y+8),label,27,MUTED,366)
+            text(d,(x+15,y+42),f"{value:,}",51,WHITE,366)
+        text(d,(center,1490),f"League average: {ep['league_per_match']:.1f} points / club / match",28,CYAN,806,'mt')
+        text(d,(center,1533),'Actual opposition FPL returns, not predicted points.',25,MUTED,806,'mt')
     else:
-        text(d,(540,1180),'HOW TO READ THIS',40,accent,930,'mt')
+        text(d,(center,1116),'HOW TO READ THIS',40,accent,806,'mt')
         for i,line in enumerate(['Actual points scored by opposition FPL players.',
                                  'No captaincy, chips or fantasy-manager totals.',
                                  'Includes goals, assists, clean sheets and bonus.',
                                  'Use points per match when games played differ.',
                                  'Historical evidence is not a forecast.']):
-            text(d,(540,1265+68*i),line,28,WHITE,930,'mt')
-    text(d,(540,1734),'SOURCE: OFFICIAL FPL  •  COMPLETED LEAGUE FIXTURES',22,MUTED,1000,'mt')
+            text(d,(center,1192+66*i),line,30,WHITE,806,'mt')
+    text(d,(center,1600),'SOURCE: OFFICIAL FPL  •  COMPLETED LEAGUE FIXTURES',24,MUTED,816,'mt')
     for box in LOCKED:
         if im.crop(box).tobytes()!=original.crop(box).tobytes():raise ValueError('Protected branding changed')
     return im

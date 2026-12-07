@@ -1,19 +1,35 @@
-# Confirmed weekly content plan (Eastern time)
+# Active weekly FPL Vortex publishing schedule
 
-Owner confirmed Friday 3 posts and Saturday 2 existing posts, plus one new Saturday 6 PM FDR edition. Do not alter existing agreed times or add other days until the owner configures them.
+The sole recurring delivery entry point in this repository is
+[weekly-publishing.yml](../../.github/workflows/weekly-publishing.yml).
+Times below are America/New_York (including daylight saving). Some renderer names
+still say Friday, Saturday or Sunday for compatibility; those names do not
+control the current schedule.
 
-| Day | Planned videos |
-| --- | ---: |
-| Friday | 3 |
-| Saturday | 3 (two existing + 6 PM FDR) |
-| Sunday | Not configured |
-| Monday | Not configured |
-| Tuesday | Not configured |
-| Wednesday | Not configured |
-| Thursday | Not configured |
+| Day | Report | TikTok (Buffer) | Facebook (Buffer) | Instagram (Meta) |
+| --- | --- | ---: | ---: | ---: |
+| Monday | Day 1 Video 1 | 7 AM | 9 AM | 9 AM |
+| Monday | Day 1 Video 2 | 1 PM | 2 PM | 2 PM |
+| Monday | Day 1 Video 3 | 6 PM | 7 PM | 7 PM |
+| Tuesday | Transfer Watch | 7 AM | 9 AM | 9 AM |
+| Tuesday | Points Against | 1 PM | 1 PM | 1 PM |
+| Tuesday | FDR | 6 PM | 6 PM | 6 PM |
+| Wednesday | Position Watch | 6 AM | 6 AM | 6 AM |
+| Wednesday | Most Bought | 1 PM | 1 PM | 1 PM |
+| Wednesday | Fixture Guide | 7 PM | 7 PM | 7 PM |
 
-Total planned weekly posts so far: 6, excluding additional gameweek WC-FH content. The exact five prior posting times and the second original Saturday renderer have not been independently verified; this is a planning record, not a live scheduler. The new FDR target is every Saturday 18:00 America/New_York, including DST. The separate FDR workflow prepares at 15:00 Eastern and schedules TikTok and Facebook for 18:00 Eastern; Instagram publishes from a prepared container at 18:00 Eastern. Live mutations require a successful current render, verified fresh sources, exact portrait/audio runtime, the existing MEDIA_RIGHTS_VERIFIED flag, correct destinations and persistent deduplication receipts. PR and manual renders never post. GitHub cron execution is best effort; missed slots are not posted late. Other days remain unconfigured.
+GitHub produces fresh media and stages each edition during its own same-day
+window. An empty Buffer queue before that window is normal. PR and manual
+preview runs never publish. Do not manually queue duplicates: live outputs use
+edition IDs, per-slot checks and write-once receipts on `publishing-state`.
 
-WC-FH migration is additional and must preserve its existing gameweek episode order, cutoff, slot algorithm, and deduplication identities. The old Telegram-Bot TikTok publishing route remains active until all replacement categories, fresh-source validation, media rights and publication integration are verified. Never enable two publishers for the same content. No other repository or live queue is to be changed.
+Before delivery, the runner verifies the intended accounts, the media-rights
+setting, the report package and data freshness. It does not publish a stale
+report or backdate a missed slot. Buffer receives the exact intended time;
+Instagram is direct and permits the configured 15-minute window. GitHub cron
+and external APIs are best effort. Successful staging is not proof of actual
+publication: inspect the report's Buffer sent records, Instagram permalink
+and weekly verification receipt.
 
-The merged native publishing workflow is deliberately non-publishing: no cron trigger and route disabled. Saturday transfer-watch code is render-only, with no new recurring schedule. The original daily production and data refresh workflows on main remain unchanged.
+WC/FH and the legacy Telegram-Bot route are outside this schedule. Their
+cutover requirements and destinations are unchanged.

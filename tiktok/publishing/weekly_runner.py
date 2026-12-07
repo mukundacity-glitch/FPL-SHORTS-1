@@ -90,8 +90,16 @@ def verify_delivery(report, day, state, buffer, ig):
     receipt=state.read(p+"-instagram-result")
     if not found or not found.get("permalink") or (receipt and receipt["id"]!=found["id"]):
         raise ValueError(f"{report.name}: Instagram publication not confirmed")
+    try:
+        published_at=timestamp(found["timestamp"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise ValueError(f"{report.name}: Instagram timestamp is missing or invalid") from None
+    instagram_due=report.due(day)[-1]
+    if not instagram_due <= published_at <= instagram_due + timedelta(minutes=15):
+        raise ValueError(f"{report.name}: Instagram post is outside the configured window")
     receipts["instagram"]=found["id"]
-    return {"edition":key,"posts":receipts,"confirmed_at":utcnow().isoformat()}
+    return {"edition":key,"posts":receipts,"instagram_published_at":published_at.isoformat(),
+            "confirmed_at":utcnow().isoformat()}
 
 def finish(report,day,state,mode):
     guard()
