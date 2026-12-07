@@ -21,6 +21,9 @@ control the current schedule.
 | Thursday | Defensive contribution | 1 PM | 1 PM | 1 PM |
 | Thursday | Team game state | 7 PM | 7 PM | 7 PM |
 | Friday | Chip strategy | 7 AM | 7 AM | 7 AM |
+| Friday | Opponent Exploit | 1 PM | 1 PM | 1 PM |
+
+There are 14 weekly videos (nine Monday–Wednesday plus five Thursday–Friday). No weekend delivery slots.
 
 GitHub produces fresh media and stages each edition during its own same-day
 window. An empty Buffer queue before that window is normal. PR and manual

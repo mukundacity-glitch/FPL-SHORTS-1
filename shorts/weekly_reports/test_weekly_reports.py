@@ -87,6 +87,15 @@ class Contract(unittest.TestCase):
         script=[s for _,s in chapters(ep)]; self.assertTrue(any('Coventry' in s for s in script))
         self.assertTrue(all(prepare_tts(s)['validation_passed'] for s in script))
 
+    def test_exploit_ratings_use_separate_position_and_venue_samples(self):
+        from collections import Counter, defaultdict
+        counts=Counter({(1,'H'):3,(2,'H'):3,(1,'A'):3,(2,'A'):3})
+        conceded=defaultdict(float,{(1,'H',3):4,(2,'H',3):1,(2,'A',3):2,(1,'A',3):0.5})
+        rating=a.matchup_percentiles(counts,conceded,[1,2])
+        self.assertEqual((rating[1,'H',3],rating[2,'H',3]),(100,0))
+        self.assertEqual((rating[1,'A',3],rating[2,'A',3]),(0,100))
+        self.assertEqual((rating[1,'H',2],rating[2,'H',2]),(50,50))
+
     def test_all_five_slots_both_seasons_and_keys(self):
         for month,thursday in ((12,10),(7,9)):
             keys=[]

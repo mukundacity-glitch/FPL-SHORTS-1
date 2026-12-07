@@ -8,4 +8,4 @@ REPORTS = {
 }
 
 # Activation follows individual production-path verification.
-ACTIVE = ("thursday-team-xg", "thursday-defcon", "thursday-game-state", "friday-chips")
+ACTIVE = ("thursday-team-xg", "thursday-defcon", "thursday-game-state", "friday-chips", "friday-opponent-exploit")

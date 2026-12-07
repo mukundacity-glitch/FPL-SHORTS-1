@@ -11,6 +11,8 @@ on:
     - cron: '17,47 * * * 1,2,3'
     - cron: '17,47 * * * 4'
     - cron: '17,47 * * * 5'
+    # Reconcile Friday's final slot only. No Saturday or Sunday report is defined.
+    - cron: '17,47 0-5 * * 6'
 permissions:
   contents: read
   actions: read
@@ -173,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        report: [thursday-team-xg, thursday-defcon, thursday-game-state, friday-chips]
+        report: [thursday-team-xg, thursday-defcon, thursday-game-state, friday-chips, friday-opponent-exploit]
     steps:
       - uses: actions/checkout@v4
         with:
