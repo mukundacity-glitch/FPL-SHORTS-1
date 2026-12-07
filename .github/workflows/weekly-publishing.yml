@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'tiktok/publishing/**'
+      - 'shorts/weekly_reports/**'
       - '.github/workflows/weekly-publishing.yml'
   # Multiple independent opportunities. Route by actual Eastern time, not by cron identity.
-  # Monday through Wednesday Eastern; Thursday UTC covers Wednesday evening and audit.
+  # Friday UTC includes Thursday evening and its verification window.
   schedule:
     - cron: '17,47 * * * 1,2,3'
-    - cron: '17,47 0-11 * * 4'
+    - cron: '17,47 * * * 4'
+    - cron: '17,47 0-11 * * 5'
 permissions:
   contents: read
   actions: read
@@ -99,6 +101,10 @@ jobs:
           cd "$FOLDER"
           python -m unittest -v
           case "$REPORT" in
+            thursday-team-xg|thursday-defcon|thursday-game-state|friday-chips|friday-opponent-exploit)
+              unset GH_TOKEN FPL_DATA_READ_TOKEN
+              python -u produce.py --report "$REPORT"
+              ;;
             friday-2|friday-3)
               python ../publishing/download_archive.py sources/owned_archive.json.gz
               python -u produce.py
@@ -120,7 +126,7 @@ jobs:
             *) python -u produce.py ;;
           esac
       - name: Save selected report and verification evidence
-        if: always() && steps.gate.outputs.mode == 'stage'
+        if: always() && steps.gate.outputs.mode == 'stage' && steps.gate.outputs.folder != 'shorts/weekly_reports'
         uses: actions/upload-artifact@v4
         with:
           name: weekly-${{ matrix.report }}-${{ matrix.day }}-${{ github.run_id }}
@@ -142,3 +148,33 @@ jobs:
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
           MODE: ${{ steps.gate.outputs.mode }}
         run: python tiktok/publishing/weekly_runner.py finish --report "$REPORT" --day "$DAY" --mode "$MODE"
+  report-preview:
+    name: Real report and offline video (no publishing)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        report: [thursday-team-xg]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install offline FFmpeg speech and production graphics dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r shorts/weekly_reports/requirements.txt
+      - name: Verify slot, real renderer manifest, and publishing safety contracts
+        working-directory: shorts/weekly_reports
+        run: python -m unittest -v
+      - name: Render real public data; verify offline MP4 cannot be staged
+        env:
+          REPORT: ${{ matrix.report }}
+        run: python -u shorts/weekly_reports/verify_offline.py --report "$REPORT" --out "$RUNNER_TEMP/report"
