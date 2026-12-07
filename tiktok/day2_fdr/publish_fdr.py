@@ -60,7 +60,7 @@ def live_guard():
 def stage(root):
     live_guard()
     now=clock();due=due_for(now)
-    if not timedelta(minutes=10)<due-now<=timedelta(hours=4):
+    if not timedelta(minutes=10)<due-now<=timedelta(hours=5):
         raise ValueError('Outside Saturday staging window')
     ep,video=package(root,due,now)
     verify_connections()
