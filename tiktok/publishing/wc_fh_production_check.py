@@ -84,7 +84,9 @@ def discover_report(folder,target,now,token):
             path.unlink(missing_ok=True)
             continue
         try:validate_report(path,target,now)
-        except (ValueError,KeyError):continue
+        except (ValueError,KeyError) as exc:
+            print(f"Rejected source candidate {run['id']}: {type(exc).__name__}: {exc}")
+            continue
         return path,run["id"]
     return None
 
@@ -107,5 +109,5 @@ def assess():
             "source_verified":report is not None,"source_run":report[1] if report else None,
             "proposals":proposed,"mode":"read-only"},indent=2))
         if not report and (proposed["selection_pending"] or proposed["new"]):
-            print("No matching original notebook report. Preserve existing publisher and wait for valid source.")
+            raise ValueError("No matching verified original notebook report; live cutover blocked")
 if __name__=="__main__":assess()
