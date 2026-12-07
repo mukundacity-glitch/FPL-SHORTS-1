@@ -165,8 +165,13 @@ def pace_pause(audio,words):
         index=len(words)
     else:
         gaps=[(max(0,words[i][0]-(words[i-1][0]+words[i-1][1])),i) for i in range(1,len(words))]
-        _,index=max(gaps,key=lambda q:(q[0]>=.025,-abs(q[1]-len(words)/2),q[0]))
-        split=min(sec,max(0,(words[index][0]+min(words[index][0],words[index-1][0]+words[index-1][1]))/2))
+        safe=[(gap,i) for gap,i in gaps if gap>=.025]
+        if safe:
+            _,index=max(safe,key=lambda q:(-abs(q[1]-len(words)/2),q[0]))
+            split=min(sec,max(0,(words[index][0]+words[index-1][0]+words[index-1][1])/2))
+        else:
+            split=sec
+            index=len(words)
     padded=audio.with_name(audio.stem+'-paced.mp3')
     if index==len(words):
         run('ffmpeg','-nostdin','-y','-v','error','-i',audio,'-af',f'apad=pad_dur={extra:.6f}','-c:a','libmp3lame','-q:a','2',padded)
