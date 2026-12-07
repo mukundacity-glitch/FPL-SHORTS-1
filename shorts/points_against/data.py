@@ -11,7 +11,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 HERE=Path(__file__).resolve().parent
-sys.path.insert(0,str(HERE.parents[1]/'tiktok/day1_video1'))
+sys.path.append(str(HERE.parents[1]/'tiktok/day1_video1'))
 from refresh_data import API, refresh
 
 TITLE="ELITE FPL POINTS AGAINST THIS SEASON"
