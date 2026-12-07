@@ -76,7 +76,12 @@ def frame(episode,scene,index,media,base,original,caption):
     key=str(scene['cards'][0]['id']);player=episode['players'][key];asset=media[key]
     p.box((44,350,1036,1517),'#08213b',accent,radius=25)
     p.box((58,364,1022,697),'#0b3055',radius=20)
-    p.photo(asset['photo'],(72,373,365,324))
+    if asset['photo'] is None:
+        p.photo(asset['crest'],(172,408,165,165))
+        p.text((254,600),'Official photo',28,MUTED,350,'mt')
+        p.text((254,640),'unavailable',28,MUTED,350,'mt')
+    else:
+        p.photo(asset['photo'],(72,373,365,324))
     p.text((459,378),player['name'],67,WHITE,546)
     p.photo(asset['crest'],(460,472,76,76))
     p.text((550,492),player['team'],34,WHITE,450)
