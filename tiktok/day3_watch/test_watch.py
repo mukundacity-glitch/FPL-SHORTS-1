@@ -17,15 +17,15 @@ class WatchTests(unittest.TestCase):
     def test_duration_guard(self):
         self.assertLessEqual(sum(allocate([12]*11)),MAX)
         with self.assertRaises(ValueError):allocate([20]*11)
-    def test_sunday_dst(self):
-        for dt,hour in [(datetime(2026,12,6,7,tzinfo=timezone.utc),11),(datetime(2027,7,4,7,tzinfo=timezone.utc),10)]:
+    def test_wednesday_dst(self):
+        for dt,hour in [(datetime(2026,12,9,7,tzinfo=timezone.utc),11),(datetime(2027,7,7,7,tzinfo=timezone.utc),10)]:
             due=due_for(dt)
             self.assertEqual(due.astimezone(timezone.utc).hour,hour)
             self.assertEqual(due.hour,6)
             self.assertEqual(identity(due),identity(due_for(dt+timedelta(hours=1))))
-        with self.assertRaises(ValueError):due_for(datetime(2026,12,5,12,tzinfo=timezone.utc))
+        with self.assertRaises(ValueError):due_for(datetime(2026,12,6,12,tzinfo=timezone.utc))
     def test_stale_data_and_deadline(self):
-        now=datetime(2026,12,6,7,tzinfo=timezone.utc);due=due_for(now)
+        now=datetime(2026,12,9,7,tzinfo=timezone.utc);due=due_for(now)
         ep={'source_as_of':now.isoformat(),'deadline':(now+timedelta(days=1)).isoformat()}
         validate_fresh(ep,due,now)
         with self.assertRaises(ValueError):validate_fresh({**ep,'deadline':now.isoformat()},due,now)
