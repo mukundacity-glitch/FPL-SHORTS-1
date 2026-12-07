@@ -19,8 +19,8 @@ class WeeklyClockTests(unittest.TestCase):
                 self.assertEqual(action(r,at(day,hour,16),day,staged=True),"verify")
                 self.assertEqual(action(r,at(day,hour,16),day,verified=True),"idle")
     def test_old_weekdays_no_longer_publish(self):
-        self.assertEqual([r.weekday for r in REPORTS],[0,0,0,1,1,1,2,2,2])
-        self.assertEqual([r.hours for r in REPORTS],[(7,9,9),(13,14,14),(18,19,19),(7,9,9),(13,13,13),(18,18,18),(6,6,6),(13,13,13),(19,19,19)])
+        self.assertEqual([r.weekday for r in REPORTS],[0,0,0,1,1,1,2,2,2,3])
+        self.assertEqual([r.hours for r in REPORTS],[(7,9,9),(13,14,14),(18,19,19),(7,9,9),(13,13,13),(18,18,18),(6,6,6),(13,13,13),(19,19,19),(7,7,7)])
         for day in [date(2026,12,4),date(2026,12,5),date(2026,12,6)]:
             self.assertFalse(candidates(at(day,15)))
         for r in REPORTS:
@@ -29,6 +29,14 @@ class WeeklyClockTests(unittest.TestCase):
             self.assertEqual(action(r,first-timedelta(hours=1),day),"stage")
             self.assertEqual(action(r,last,day,staged=True),"resume")
             self.assertEqual(action(r,last+timedelta(minutes=16),day,staged=True),"verify")
+    def test_thursday_xg_dst_and_recovery(self):
+        r=next(r for r in REPORTS if r.name=="thursday-team-xg")
+        for day,utc_hour in [(date(2026,12,10),12),(date(2026,7,9),11)]:
+            self.assertEqual(r.due(day)[0].astimezone(timezone.utc).hour,utc_hour)
+            self.assertEqual(r.hours,(7,7,7))
+            self.assertIn({"report":r.name,"day":day.isoformat()},candidates(at(day,3)))
+            self.assertEqual(action(r,at(day,7),day,staged=True),"resume")
+            self.assertEqual(action(r,at(day,7,16),day,staged=True),"verify")
     def test_delayed_runs_can_stage_but_never_backdate(self):
         day=date(2026,12,9)
         r=next(r for r in REPORTS if r.name=="sunday-watch")

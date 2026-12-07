@@ -36,6 +36,7 @@ REPORTS = (
     Report("sunday-watch",2,(6,6,6),"sunday-watch","tiktok/day3_watch","tiktok/day3_watch/publish_watch.py"),
     Report("sunday-post37",2,(13,13,13),"post37","shorts/post_37","shorts/post_37/publish.py"),
     Report("sunday-post01",2,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
+    Report("thursday-team-xg",3,(7,7,7),"team-xg","shorts/team_xg","shorts/team_xg/publish.py"),
 )
 
 def action(report, now, day=None, staged=False, container=False, verified=False):

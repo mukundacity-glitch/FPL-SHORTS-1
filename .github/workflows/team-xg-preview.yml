@@ -1,0 +1,53 @@
+name: Thursday 7 AM Team xG preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'shorts/team_xg/**'
+      - '.github/workflows/team-xg-preview.yml'
+  pull_request:
+    paths:
+      - 'shorts/team_xg/**'
+      - '.github/workflows/team-xg-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install existing portrait renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Verify data, graphics and schedule contracts
+        working-directory: shorts/team_xg
+        run: python -m unittest -v
+      - name: Generate full animated report from official season data
+        working-directory: shorts/team_xg
+        run: python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-xg-graphics-${{ github.run_id }}
+          path: |
+            shorts/team_xg/output/preview-*.png
+            shorts/team_xg/output/episode.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-xg-video-${{ github.run_id }}
+          path: |
+            shorts/team_xg/output/FPL_VORTEX_Team_xG.mp4
+            shorts/team_xg/output/audit.json
+            shorts/team_xg/output/episode.json
+          if-no-files-found: error
+          retention-days: 14
