@@ -6,9 +6,7 @@ on:
       - '.github/workflows/produce-sunday-watch.yml'
   workflow_dispatch:
   # Prepare and stage at 03:00 Eastern, publish Instagram at 06:00 Eastern.
-  schedule:
-    - cron: '0 7,8 * * 0'
-    - cron: '0 10,11 * * 0'
+  # Live weekly scheduling moved to weekly-publishing.yml. PR and manual checks retained.
 permissions:
   contents: read
   actions: read
