@@ -40,7 +40,7 @@ def card_frame(ep,row,i,media,base,original,caption):
 async def render_episode(ep,out):
     out.mkdir(parents=True,exist_ok=True);music,_=prepare()
     base,original=template('TRANSFER WATCH',ROOT.parent/'day1_video1/assets/master.png')
-    media=assets(ep,ROOT/'data/media')
+    media=assets(ep,ROOT/'data/media',allow_missing_photo=True)
     # Synthesize one continuous hook so word appearance follows actual word boundaries.
     hook=out/'hook.mp3';words=await synth({'speech':'Who to buy? Who to sell? Who to hold?','profile':'intro'},hook)
     starts={}

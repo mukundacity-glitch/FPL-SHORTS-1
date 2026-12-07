@@ -154,6 +154,34 @@ async def synth_fdr(scene,audio,bootstrap):
         raw.unlink(missing_ok=True)
     return [(start/RYAN_TEMPO,length/RYAN_TEMPO,word) for start,length,word in words]
 
+def pace_pause(audio,words):
+    """Add a measured breathing pause at a word boundary; retain exact 1.1x speech tempo."""
+    sec=duration(audio)
+    extra=max(0,len(words)*60/MAX_NARRATION_WPM-sec)
+    if extra<=0:return words,sec,0.0
+    extra+=.12  # encoder duration rounding margin
+    if len(words)<2:
+        split=sec
+        index=len(words)
+    else:
+        gaps=[(max(0,words[i][0]-(words[i-1][0]+words[i-1][1])),i) for i in range(1,len(words))]
+        safe=[(gap,i) for gap,i in gaps if gap>=.025]
+        if safe:
+            _,index=max(safe,key=lambda q:(-abs(q[1]-len(words)/2),q[0]))
+            split=min(sec,max(0,(words[index][0]+words[index-1][0]+words[index-1][1])/2))
+        else:
+            split=sec
+            index=len(words)
+    padded=audio.with_name(audio.stem+'-paced.mp3')
+    if index==len(words):
+        run('ffmpeg','-nostdin','-y','-v','error','-i',audio,'-af',f'apad=pad_dur={extra:.6f}','-c:a','libmp3lame','-q:a','2',padded)
+    else:
+        filt=(f'[0:a]asplit=2[a][b];[a]atrim=end={split:.6f},asetpts=PTS-STARTPTS,apad=pad_dur={extra:.6f}[pre];'
+              f'[b]atrim=start={split:.6f},asetpts=PTS-STARTPTS[post];[pre][post]concat=n=2:v=0:a=1[out]')
+        run('ffmpeg','-nostdin','-y','-v','error','-i',audio,'-filter_complex',filt,'-map','[out]','-c:a','libmp3lame','-q:a','2',padded)
+    padded.replace(audio)
+    return [(start+(extra if i>=index else 0),length,word) for i,(start,length,word) in enumerate(words)],duration(audio),extra
+
 async def render(ep,out,graphics_only=False):
     out.mkdir(parents=True,exist_ok=True)
     music,_=prepare()
@@ -171,9 +199,9 @@ async def render(ep,out,graphics_only=False):
     for i,s in enumerate(ep['scenes']):
         audio=out/f'speech-{i:02}.mp3'
         words=await synth_fdr(s,audio,ep['bootstrap_names'])
-        sec=duration(audio)
-        if len(words)/sec*60>MAX_NARRATION_WPM:raise ValueError('Narration pace too fast')
-        narration.append({'speech':s['speech'],'words':words,'audio_seconds':sec})
+        words,sec,pause=pace_pause(audio,words)
+        if len(words)/sec*60>MAX_NARRATION_WPM:raise ValueError('Narration pace too fast after breathing pause')
+        narration.append({'speech':s['speech'],'words':words,'audio_seconds':sec,'breathing_pause_seconds':pause})
         durations.append(sec)
     frames=allocate(durations)
     clips=[];cursor=0
