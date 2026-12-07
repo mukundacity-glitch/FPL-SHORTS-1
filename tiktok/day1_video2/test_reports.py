@@ -1,4 +1,4 @@
-import copy,json,tempfile,unittest
+import copy,gzip,json,tempfile,unittest
 from pathlib import Path
 from datetime import datetime,timedelta
 from unittest.mock import patch
@@ -7,7 +7,9 @@ import archive_reader,build
 class OwnedArchiveTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  cls.data=archive_reader.load(Path(__file__).parent/'sources/owned_archive.json.gz');cls.at=datetime.fromisoformat(cls.data['generated_at'])
+  with gzip.open(Path(__file__).parent/'sources/owned_archive.json.gz','rt') as source: cls.data=json.load(source)
+  cls.at=max(datetime.fromisoformat(cls.data[k].replace('Z','+00:00')) for k in ('generated_at','source_snapshot_at'))
+  archive_reader.validate(cls.data,now=cls.at)
  def check(self,data):return archive_reader.validate(data,now=self.at)
  def test_all_fixtures_are_complete(self):self.assertEqual(len(self.check(self.data)['timelines']),self.data['period']['fixture_count'])
  def test_missing_goal_blocks(self):
