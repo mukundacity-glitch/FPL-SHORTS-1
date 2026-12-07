@@ -36,17 +36,17 @@ def package(root,due,now):
     rows=ep["rows"]
     if rows!=sorted(rows,key=lambda t:(-t["xg"],t["name"])) or len({t["id"] for t in rows})!=20:
         raise ValueError("Invalid complete season ranking")
-    if [s["group"] for s in audit["timeline"]]!=list(range(5)):
+    if [s["id"] for s in audit["timeline"]]!=[None]+[r["id"] for r in rows]+[None] or [s["group"] for s in audit["timeline"]]!=[0]+[i//5 for i in range(20)]+[4]:
         raise ValueError("Missing club boards or summary")
     if any(r["rank"]!=i or sum(r["parts"])!=round(r["xg"]*100) for i,r in enumerate(rows,1)):
         raise ValueError("Invalid xG ranking")
     if any(not s["speech"] or s["audio_seconds"]>s["end"]-s["start"] for s in audit["timeline"]):
         raise ValueError("Incomplete measured narration")
-    if audit["frames"]!=3540 or not 117.9<=audit["seconds"]<=120:raise ValueError("Wrong duration audit")
+    if audit["frames"]!=5340 or not 177.9<=audit["seconds"]<=180:raise ValueError("Wrong duration audit")
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(video)]))
     v=next(s for s in probe["streams"] if s["codec_type"]=="video")
-    if (v["width"],v["height"],v["codec_name"],v["r_frame_rate"])!=(1080,1920,"h264","30/1") or not 0<float(probe["format"]["duration"])<=120 or not any(s["codec_type"]=="audio" for s in probe["streams"]):
-        raise ValueError("Video fails vertical two-minute contract")
+    if (v["width"],v["height"],v["codec_name"],v["r_frame_rate"])!=(1080,1920,"h264","30/1") or not 0<float(probe["format"]["duration"])<=180 or not any(s["codec_type"]=="audio" for s in probe["streams"]):
+        raise ValueError("Video fails vertical three-minute contract")
     return ep,video
 
 def caption(ep,key):
@@ -57,8 +57,8 @@ def caption(ep,key):
             f"Most below xG: {below['name']} {below['delta']:+.1f}. "
             "Official FPL shot xG, by player position in completed matches. Not chances created."
             +(" Provisional results." if ep["provisional"] else "")
-            +" AI-assisted video. Historical returns are not guarantees.\\nEdition: "+key[:24]
-            +"\\n#FPL #ExpectedGoals #FantasyPremierLeague")
+            +" AI-assisted video. Historical returns are not guarantees.\nEdition: "+key[:24]
+            +"\n#FPL #ExpectedGoals #FantasyPremierLeague")
 
 def guard():
     if (os.environ.get("GITHUB_REPOSITORY"),os.environ.get("GITHUB_REF"),os.environ.get("GITHUB_EVENT_NAME"))!=("mukundacity-glitch/FPL-SHORTS-1","refs/heads/main","schedule"):

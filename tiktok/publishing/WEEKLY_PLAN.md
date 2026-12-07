@@ -17,7 +17,9 @@ control the current schedule.
 | Wednesday | Position Watch | 6 AM | 6 AM | 6 AM |
 | Wednesday | Most Bought | 1 PM | 1 PM | 1 PM |
 | Wednesday | Fixture Guide | 7 PM | 7 PM | 7 PM |
-| Thursday | Team xG by position | 7 AM | 7 AM | 7 AM |
+| Thursday | Team xG by position (max 3 min) | 7 AM | 7 AM | 7 AM |
+
+All remaining Thursday slots and Friday–Sunday are intentionally unconfigured until the owner adds more reports.
 
 GitHub produces fresh media and stages each edition during its own same-day
 window. An empty Buffer queue before that window is normal. PR and manual
