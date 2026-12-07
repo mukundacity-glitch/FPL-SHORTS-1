@@ -36,16 +36,19 @@ REPORTS = (
     Report("sunday-post01",6,(19,19,19),"post01","shorts/post_01","shorts/post_01/publish.py"),
 )
 
-def action(report, now, staged=False, container=False, verified=False):
+def action(report, now, day=None, staged=False, container=False, verified=False):
     """Never move a social due time. Recalculate at actual execution, not cron time."""
     local = now.astimezone(NY)
-    if verified or local.weekday() != report.weekday:
+    day = day or local.date()
+    if verified or day.weekday() != report.weekday:
         return "idle"
-    first, _, last = report.due(local.date())
-    if local < first-report.lead:
+    first, _, last = report.due(day)
+    if local < first-report.lead or local > last+timedelta(hours=12):
         return "idle"
     if local >= last+timedelta(minutes=15):
         return "verify"
+    if local.date() != day:
+        return "idle"
     if staged or (container and local >= first-report.cutoff):
         return "resume"
     if local <= first-report.cutoff:
@@ -55,4 +58,10 @@ def action(report, now, staged=False, container=False, verified=False):
     return "idle"
 
 def candidates(now):
-    return [r.name for r in REPORTS if action(r,now) != "idle" or action(r,now,staged=True) != "idle"]
+    local = now.astimezone(NY)
+    return [
+        {"report":r.name,"day":day.isoformat()}
+        for day in (local.date()-timedelta(days=1),local.date())
+        for r in REPORTS
+        if action(r,now,day) != "idle" or action(r,now,day,staged=True) != "idle"
+    ]
