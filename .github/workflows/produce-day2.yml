@@ -4,7 +4,9 @@ on:
     paths:
       - 'tiktok/day2_video1/**'
       - '.github/workflows/produce-day2.yml'
-  # Render-only until the confirmed Saturday two-post schedule is wired. No Sunday schedule.
+      - 'tiktok/publishing/native.py'
+      - 'tiktok/publishing/run.py'
+  # Preview only. Live Tuesday delivery uses weekly-publishing.yml.
   workflow_dispatch:
 permissions:
   contents: read
