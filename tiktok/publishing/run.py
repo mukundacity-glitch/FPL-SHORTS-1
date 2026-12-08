@@ -9,6 +9,8 @@ from pathlib import Path
 
 import requests
 from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, require_transfer_fresh, slot_time
+from trigger_guard import check_live_trigger
+from native import read_retry
 
 def now():
     return datetime.now(timezone.utc)
@@ -20,7 +22,7 @@ class State:
         self.s.headers.update({"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
         self.base = "https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/contents/tiktok/publishing/ledger/"
     def read(self, name):
-        r = self.s.get(self.base+name+".json", params={"ref":"publishing-state"}, timeout=30)
+        r = read_retry(lambda: self.s.get(self.base+name+".json", params={"ref":"publishing-state"}, timeout=30), True)
         if r.status_code == 404:
             return None
         if r.status_code != 200:

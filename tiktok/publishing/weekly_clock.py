@@ -24,7 +24,10 @@ class Report:
 
     @property
     def lead(self):
-        return timedelta(hours=3, minutes=15) if self.slot else timedelta(hours=5)
+        # Keep the entire stage-to-verification job inside its 350-minute limit.
+        # Morning native slots have two hours between TikTok and Instagram.
+        platform_gap = timedelta(hours=self.hours[-1]-self.hours[0])
+        return min(timedelta(hours=5), timedelta(hours=5, minutes=15)-platform_gap)
 
     @property
     def cutoff(self):

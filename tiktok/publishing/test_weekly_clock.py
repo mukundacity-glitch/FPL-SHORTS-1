@@ -53,6 +53,13 @@ class WeeklyClockTests(unittest.TestCase):
         self.assertEqual(sat.hours,(18,18,18))
         self.assertEqual(action(sat,at(fri,14),fri),"idle")
 
+    def test_extended_lead_fits_runner_timeout(self):
+        for report in REPORTS:
+            with self.subTest(report=report.name):
+                gap=timedelta(hours=report.hours[-1]-report.hours[0])
+                self.assertLessEqual(report.lead+gap+timedelta(minutes=25),timedelta(minutes=340))
+                self.assertGreaterEqual(report.lead,timedelta(hours=3,minutes=15))
+
 class DeliveryTests(unittest.TestCase):
     def setUp(self):
         self.r=next(r for r in REPORTS if r.name=="sunday-watch")
@@ -98,9 +105,57 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Missed staging cutoff"):
                 weekly_runner.stage(self.r,self.day,self.state)
             pub.assert_not_called()
+    def test_no_receipt_is_explicit_missed_slot(self):
+        self.receipts.clear()
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,7)), "missed")
+
+    def test_intent_is_only_reconciliation_evidence(self):
+        self.receipts.clear()
+        self.receipts[self.p+"-tiktok-intent"]={"edition":self.key}
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,7)), "verify")
+        self.assertEqual(weekly_runner.edition_key(self.state,self.p),self.key)
+        self.receipts[self.p+"-facebook-intent"]={"edition":"different"}
+        with self.assertRaisesRegex(ValueError,"No unique edition"):
+            weekly_runner.edition_key(self.state,self.p)
+
     def test_verified_receipt_skips_repeat(self):
         self.receipts[self.p+"-weekly-verified"]={"posts":{}}
         self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,5)),"idle")
+
+class ReadRetryTests(unittest.TestCase):
+    def test_read_retry_does_not_replay_mutation(self):
+        from native import read_retry
+        from requests import Timeout
+        request=Mock(side_effect=[Timeout(),Mock(status_code=200)])
+        with patch("time.sleep"):
+            self.assertEqual(read_retry(request,True).status_code,200)
+        self.assertEqual(request.call_count,2)
+        request=Mock(side_effect=Timeout())
+        with self.assertRaises(Timeout):read_retry(request,False)
+        request.assert_called_once()
+
+class TriggerTests(unittest.TestCase):
+    def test_live_trigger_contract(self):
+        import json, os, tempfile
+        from trigger_guard import check_live_trigger, REPO
+        with tempfile.NamedTemporaryFile(mode="w+", encoding="utf-8") as event:
+            def check(name,payload,allowed):
+                event.seek(0);event.truncate();json.dump(payload,event);event.flush()
+                with patch.dict(os.environ,{"GITHUB_REPOSITORY":REPO,"GITHUB_REF":"refs/heads/main",
+                     "GITHUB_EVENT_NAME":name,"GITHUB_EVENT_PATH":event.name}):
+                    if allowed:
+                        check_live_trigger()
+                    else:
+                        with self.assertRaises(ValueError):check_live_trigger()
+            check("schedule",{},True)
+            check("pull_request",{},False)
+            check("workflow_dispatch",{"inputs":{"live":"false"}},False)
+            check("workflow_dispatch",{"inputs":{"live":"true"}},True)
+            upstream={"name":"Refresh official FPL data","event":"schedule","conclusion":"success",
+                      "head_branch":"main","head_repository":{"full_name":REPO}}
+            check("workflow_run",{"workflow_run":upstream},True)
+            for field,value in (("event","pull_request"),("conclusion","failure"),("head_branch","other")):
+                check("workflow_run",{"workflow_run":dict(upstream,**{field:value})},False)
 
 if __name__=="__main__":
     unittest.main()
