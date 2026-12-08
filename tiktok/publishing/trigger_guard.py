@@ -20,7 +20,7 @@ def check_live_trigger():
         if event == "workflow_dispatch" and payload.get("inputs", {}).get("live") in (True, "true"):
             return
         upstream = payload.get("workflow_run", {})
-        if (event == "workflow_run" and upstream.get("name") == "Refresh official FPL data"
+        if (event == "workflow_run" and upstream.get("name") in ("Refresh official FPL data", "Shorts scheduler heartbeat")
                 and upstream.get("event") == "schedule" and upstream.get("conclusion") == "success"
                 and upstream.get("head_branch") == "main"
                 and upstream.get("head_repository", {}).get("full_name") == REPO):

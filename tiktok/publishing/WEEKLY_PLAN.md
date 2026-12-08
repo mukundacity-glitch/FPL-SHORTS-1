@@ -30,7 +30,9 @@ window. Lead time is up to five hours, bounded by the gap between the first
 and last platform deadlines and the hosted runner time limit. An empty Buffer queue before that window is normal. PR and ordinary manual
 preview runs never publish. The central workflow has an explicit live recovery
 input for main only; it cannot backdate a missed slot. Successful scheduled
-main data refreshes provide an additional trigger. Missing edition evidence
+main data refreshes and a separate lightweight scheduled heartbeat provide
+additional triggers. Both are GitHub-hosted and may be delayed together; the
+optional external watchdog is still needed for independent recovery. Missing edition evidence
 is reported as a missed slot rather than an attempted publication. Do not manually queue duplicates: live outputs use
 edition IDs, per-slot checks and write-once receipts on `publishing-state`.
 
