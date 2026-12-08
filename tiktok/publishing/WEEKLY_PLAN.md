@@ -37,7 +37,11 @@ edition IDs, per-slot checks and write-once receipts on `publishing-state`.
 Before delivery, the runner verifies the intended accounts, the media-rights
 setting, the report package and data freshness. It does not publish a stale
 report or backdate a missed slot. Buffer receives the exact intended time;
-Instagram is direct and permits the configured 15-minute window. GitHub cron
+Instagram is direct and permits the configured 15-minute window. A staging
+runner with a prepared Instagram container stays available until release and
+verification; it does not need a second successful cron tick. The read-only
+Publishing credential preflight checks credentials independently, without
+creating any post. GitHub cron
 and external APIs are best effort. Successful staging is not proof of actual
 publication: inspect the report's Buffer sent records, Instagram permalink
 and weekly verification receipt.

@@ -139,6 +139,31 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"No unique edition"):
             weekly_runner.edition_key(self.state,self.p)
 
+    def test_prepared_container_does_not_depend_on_second_cron_tick(self):
+        from contextlib import ExitStack
+        import native
+        instant=at(self.day,4,0)
+        self.ig.find.return_value=None
+        self.ig.status.return_value="FINISHED"
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(weekly_runner,"guard"))
+            stack.enter_context(patch.object(weekly_runner,"utcnow",side_effect=lambda: instant))
+            wait=stack.enter_context(patch.object(weekly_runner,"wait_until"))
+            publish=stack.enter_context(patch.object(weekly_runner,"run_publisher"))
+            stack.enter_context(patch.object(native,"Instagram",return_value=self.ig))
+            stack.enter_context(patch.object(native,"Buffer",return_value=self.buffer))
+            stack.enter_context(patch.object(weekly_runner,"verify_delivery",return_value={"posts":{"instagram":"ig"}}))
+            weekly_runner.finish(self.r,self.day,self.state,"stage")
+        publish.assert_called_once_with(self.r,"instagram")
+        self.assertEqual(wait.call_args_list[0].args,(self.r.due(self.day)[-1],))
+        self.state.write.assert_called_once()
+
+    def test_missing_container_cannot_report_early_success(self):
+        self.receipts.clear()
+        with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,4)):
+            with self.assertRaisesRegex(ValueError,"No prepared Instagram container"):
+                weekly_runner.finish(self.r,self.day,self.state,"stage")
+
     def test_verified_receipt_skips_repeat(self):
         self.receipts[self.p+"-weekly-verified"]={"posts":{}}
         self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,5)),"idle")
