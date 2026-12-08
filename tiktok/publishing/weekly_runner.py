@@ -125,12 +125,15 @@ def finish(report,day,state,mode):
         print("Edition already confirmed; no additional posts")
         return
     due=report.due(day)[-1]
+    record=state.read(p+"-instagram-container")
     if mode in ("stage","resume") and utcnow() < due-timedelta(minutes=15):
-        print("Staging complete for this tick; release runner until Instagram window")
-        return
+        if not record:
+            raise ValueError("No prepared Instagram container; cannot report staging success")
+        # A successful staging run must not depend on a second cron tick.
+        # The planner's bounded lead and the 350-minute job limit cover this wait.
+        print("Prepared Instagram container retained; wait for original publication time")
     ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
     if mode in ("stage","resume") and utcnow()<=due+timedelta(minutes=15):
-        record=state.read(p+"-instagram-container")
         if record:
             wait_until(due)
             while (not ig.find(record["edition"]) and ig.status(record["id"])=="IN_PROGRESS"
