@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install requests==2.32.5 'Pillow>=11,<13'
-      - run: python -m unittest discover -s tiktok/publishing -p 'test_weekly*.py' -v
+      - run: python -m unittest discover -s tiktok/publishing -v
       - run: python -m compileall -q tiktok/publishing/weekly_clock.py tiktok/publishing/weekly_runner.py
   plan:
     if: >-
@@ -85,12 +85,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tiktok/publishing/weekly_runner.py gate --report "$REPORT" --day "$DAY"
-      - name: Verify connected publishing destinations and rights
-        if: steps.gate.outputs.mode == 'stage'
-        env:
-          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
-          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
-        run: python tiktok/publishing/run.py check
       - name: Install the existing approved rendering dependencies
         if: steps.gate.outputs.mode == 'stage'
         env:
@@ -112,8 +106,27 @@ jobs:
           path: shorts/weekly_reports/output/tables/_assets/gamestate_match_cache/verified_fotmob_events
           key: game-state-goals-v1-${{ github.run_id }}
           restore-keys: game-state-goals-v1-
-      - name: Test and produce only the selected approved report
+      - name: Restore a package from this exact edition and trusted workflow
+        id: recovery
         if: steps.gate.outputs.mode == 'stage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLDER: ${{ steps.gate.outputs.folder }}
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY/actions"
+          name="recovery-${REPORT}-${DAY}"
+          artifact_runs=$(gh api --method GET "$base/artifacts" -f name="$name" --jq '.artifacts[] | select(.expired == false) | .workflow_run.id')
+          for run in $artifact_runs; do
+            metadata=$(gh api "$base/runs/$run")
+            if jq -e --arg repo "$GITHUB_REPOSITORY" '.path==".github/workflows/weekly-publishing.yml" and .head_branch=="main" and .head_repository.full_name==$repo and (.event=="schedule" or .event=="workflow_dispatch" or .event=="workflow_run")' <<<"$metadata" >/dev/null; then
+              gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$FOLDER/output"
+              echo "restored=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+      - name: Test and produce only the selected approved report
+        if: steps.gate.outputs.mode == 'stage' && steps.recovery.outputs.restored != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           FPL_DATA_READ_TOKEN: ${{ secrets.FPL_DATA_READ_TOKEN }}
@@ -157,13 +170,15 @@ jobs:
         with:
           path: shorts/weekly_reports/output/tables/_assets/gamestate_match_cache/verified_fotmob_events
           key: game-state-goals-v1-${{ github.run_id }}
-      - name: Save selected report and verification evidence
-        if: always() && steps.gate.outputs.mode == 'stage' && steps.gate.outputs.folder != 'shorts/weekly_reports'
+      - name: Persist the selected edition before any publishing mutation
+        if: success() && steps.gate.outputs.mode == 'stage' && steps.recovery.outputs.restored != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: weekly-${{ matrix.report }}-${{ matrix.day }}-${{ github.run_id }}
-          path: ${{ steps.gate.outputs.folder }}/output/
-          if-no-files-found: warn
+          name: recovery-${{ matrix.report }}-${{ matrix.day }}
+          path: |
+            ${{ steps.gate.outputs.folder }}/output/
+            !${{ steps.gate.outputs.folder }}/output/tables/_assets/**
+          if-no-files-found: error
           retention-days: 7
       - name: Stage verified Buffer posts and Instagram container
         if: steps.gate.outputs.mode == 'stage'
@@ -173,7 +188,7 @@ jobs:
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: python tiktok/publishing/weekly_runner.py stage --report "$REPORT" --day "$DAY"
       - name: Publish at unchanged Instagram time and verify actual delivery
-        if: steps.gate.outputs.mode != 'idle' && steps.gate.outputs.mode != 'missed'
+        if: '!cancelled() && (steps.gate.outputs.mode == ''stage'' || steps.gate.outputs.mode == ''resume'' || steps.gate.outputs.mode == ''verify'')'
         env:
           GH_TOKEN: ${{ github.token }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}

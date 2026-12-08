@@ -10,7 +10,7 @@ from pathlib import Path
 import requests
 from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, require_transfer_fresh, slot_time
 from trigger_guard import check_live_trigger
-from native import read_retry
+from native import read_retry, timestamp
 
 def now():
     return datetime.now(timezone.utc)
@@ -46,10 +46,14 @@ def stage(slot, root):
     due={p:slot_time(day,p,slot) for p in ("tiktok","facebook","instagram")}
     video,episode,social,key=load_package(root,slot,max(due.values()),instant)
     buffer=Buffer(os.environ.get("BUFFER_API_KEY"))
-    ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
-    ig.verify()
     state=State()
     prefix=f"{day}-slot{slot}"
+    # Never mix two rendered editions across partial deliveries.
+    for suffix in ("tiktok-intent","facebook-intent","tiktok-result","facebook-result",
+                   "instagram-container","instagram-prepare-intent","instagram-intent","instagram-result"):
+        receipt=state.read(prefix+"-"+suffix)
+        if receipt and receipt.get("edition") != key:
+            raise ValueError("Different edition already recorded; restore original package")
     safe_episode={k:episode[k] for k in ("gameweek","next_gameweek","source_snapshot_at","model_computed_at","model_retrieved_at")}
     if episode.get("deadline"):
         safe_episode["deadline"]=episode["deadline"]
@@ -66,9 +70,13 @@ def stage(slot, root):
         return asset
     for platform in CHANNELS:
         try:
+            if now() >= due[platform]-timedelta(minutes=10):
+                print(platform,"staging closed; preserving original due time")
+                continue
+            verify_connections(only=platform)
             existing=buffer.existing(platform,due[platform],key)
             if existing:
-                if "Edition: "+key[:24] not in (existing.get("text") or ""):
+                if not existing.get("dueAt") or timestamp(existing["dueAt"]) != due[platform] or "Edition: "+key[:24] not in (existing.get("text") or ""):
                     raise ValueError("Occupied slot with different or legacy content; preserve and reconcile")
                 if existing["status"] not in ("sent","scheduled","buffer","sending"):
                     raise ValueError("Existing post needs reconciliation")
@@ -77,21 +85,36 @@ def stage(slot, root):
             if now() >= due[platform]:
                 raise ValueError("Missed slot; no late post")
             intent=prefix+"-"+platform+"-intent"
-            if state.read(intent):
+            if state.read(intent) or state.read(prefix+"-"+platform+"-result"):
                 raise ValueError("Prior create intent unresolved; no duplicate submission")
             a=get_asset()
+            if now() >= due[platform]-timedelta(minutes=10):
+                raise ValueError("Preparation exhausted safe staging time")
             state.write(intent,{"edition":key,"due":due[platform].isoformat(),"asset_id":a["id"]})
             p=buffer.schedule(platform,due[platform],key,caption(social,platform,slot,key),a)
+            confirmed=buffer.existing(platform,due[platform],key)
+            if (not confirmed or confirmed["id"] != p["id"] or
+                not confirmed.get("dueAt") or timestamp(confirmed["dueAt"]) != due[platform] or
+                "Edition: "+key[:24] not in (confirmed.get("text") or "")):
+                raise ValueError("Cannot reconcile exact Buffer acceptance; retain intent")
             state.write(prefix+"-"+platform+"-result",{"id":p["id"],"edition":key,"status":p["status"]})
             print(platform,"accepted by Buffer",p["id"],p["status"])
         except Exception as exc:
             # No raw HTTP bodies or secrets in logs.
             errors.append(platform+": "+type(exc).__name__)
     try:
+        ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+        ig.verify()
         if now() >= due["instagram"]:
             raise ValueError("Instagram preparation missed")
         if not state.read(prefix+"-instagram-container") and not ig.find(key):
+            intent=prefix+"-instagram-prepare-intent"
+            if state.read(intent):
+                raise ValueError("Prior Instagram preparation unresolved; no duplicate submission")
             a=get_asset()
+            if now() >= due["instagram"]:
+                raise ValueError("Instagram preparation window expired during upload")
+            state.write(intent,{"edition":key,"asset_id":a["id"]})
             container=ig.prepare(a["source"],caption(social,"instagram",slot,key))
             state.write(prefix+"-instagram-container",{"id":container,"edition":key,"episode":safe_episode})
         print("Instagram preparation recorded or already published")
@@ -161,13 +184,15 @@ def reconcile():
     if failures:
         raise RuntimeError("; ".join(failures))
 
-def verify_connections():
+def verify_connections(only=None):
     b=Buffer(os.environ.get("BUFFER_API_KEY"))
     result=b.gql("query { account { organizations { id } } }")
     if not any(x["id"]=="6b10c7324e7d59d54ca59304" for x in result["account"]["organizations"]):
         raise ValueError("Buffer organization mismatch")
     expected = {"tiktok": "fpl_vortex", "facebook": "fpl vortex"}
     for platform, c in CHANNELS.items():
+        if only and platform!=only:
+            continue
         query = ("query { channel(input: { id: " + json.dumps(c)
                  + " }) { id name service isDisconnected isLocked isQueuePaused } }")
         channel = b.gql(query)["channel"]
@@ -178,7 +203,8 @@ def verify_connections():
             raise ValueError("Incorrect or unavailable Buffer destination: " + platform)
         next(iter(b.posts(c)), None)
         print("Verified connected Buffer destination:", platform)
-    Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN")).verify()
+    if not only:
+        Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN")).verify()
     print("Read-only API credentials verified; publishing scopes still require a live test")
 
 if __name__=="__main__":

@@ -57,17 +57,17 @@ def stage(root):
     now=clock();due=slot(now)
     if not timedelta(minutes=10)<due-now<=timedelta(hours=5):raise ValueError("Outside staging window")
     ep,video=package(root,due,now)
-    verify_connections()
     state=State();key=edition(due);prefix=f"{due.date()}-post01"
-    b=Buffer(os.environ["BUFFER_API_KEY"]);ig=Instagram(os.environ["META_PAGE_ACCESS_TOKEN"])
     copy=caption(ep,key);marker="Edition: "+key[:24]
     asset=None;errors=[]
     def uploaded():
         nonlocal asset
-        if asset is None:asset=b.upload(video)
+        if asset is None:asset=Buffer(os.environ.get("BUFFER_API_KEY")).upload(video)
         return asset
     for platform in CHANNELS:
         try:
+            verify_connections(only=platform)
+            b=Buffer(os.environ.get("BUFFER_API_KEY"))
             existing=b.existing(platform,due,key)
             if existing:
                 if marker not in (existing.get("text") or "") or existing["status"] not in ("scheduled","sending","sent","buffer"):
@@ -85,6 +85,8 @@ def stage(root):
             print(platform,"scheduled",post["id"])
         except Exception as exc:errors.append(platform+": "+type(exc).__name__)
     try:
+        ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+        ig.verify()
         if not ig.find(key) and not state.read(prefix+"-instagram-container"):
             intent=prefix+"-instagram-prepare-intent"
             if state.read(intent):raise ValueError("Unresolved Instagram prepare intent")

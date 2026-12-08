@@ -1,0 +1,22 @@
+name = "fpl-shorts-recovery"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["*/15 * * * 1-5"]
+
+[vars]
+ENABLE_SHORTS_RECOVERY = "false"
+
+[observability]
+enabled = true
+
+[[durable_objects.bindings]]
+name = "RECOVERY_LEDGER"
+class_name = "RecoveryLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RecoveryLedger"]

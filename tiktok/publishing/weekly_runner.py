@@ -34,6 +34,10 @@ def gate(report, day, state, now):
                   container=bool(state.read(p+"-instagram-container")),
                   verified=bool(state.read(p+"-weekly-verified")))
     if mode == "verify" and not edition_evidence(state,p):
+        # The older read-only sweep exists for unresolved receipts only. Do
+        # not report the same never-started historical slot every morning.
+        if now > report.due(day)[-1] + timedelta(hours=12):
+            return "idle"
         return "missed"
     return mode
 
@@ -47,8 +51,9 @@ def run_publisher(report, command):
 
 def stage(report, day, state):
     guard()
-    first,_,_ = report.due(day)
-    if utcnow().astimezone(NY).date() != day or utcnow() >= first-timedelta(minutes=10):
+    first,_,last = report.due(day)
+    stage_deadline = (last if report.slot else first) - timedelta(minutes=10)
+    if utcnow().astimezone(NY).date() != day or utcnow() >= stage_deadline:
         raise ValueError("Missed staging cutoff; no late scheduling")
     p=prefix(report,day)
     if not state.read(p+"-weekly-staged"):
@@ -114,14 +119,15 @@ def verify_delivery(report, day, state, buffer, ig):
 def finish(report,day,state,mode):
     guard()
     from native import Buffer, Instagram
-    from run import verify_connections
-    verify_connections()
+    # A failing Buffer channel must not prevent a prepared Meta container publishing.
     p=prefix(report,day)
     if state.read(p+"-weekly-verified"):
         print("Edition already confirmed; no additional posts")
         return
     due=report.due(day)[-1]
-    b=Buffer(os.environ.get("BUFFER_API_KEY"))
+    if mode in ("stage","resume") and utcnow() < due-timedelta(minutes=15):
+        print("Staging complete for this tick; release runner until Instagram window")
+        return
     ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
     if mode in ("stage","resume") and utcnow()<=due+timedelta(minutes=15):
         record=state.read(p+"-instagram-container")
@@ -138,6 +144,7 @@ def finish(report,day,state,mode):
             # Existing post is allowed, but missing container cannot be invented.
             if not ig.find(edition_key(state,p)):
                 raise ValueError("No prepared Instagram container")
+    b=Buffer(os.environ.get("BUFFER_API_KEY"))
     wait_until(due+timedelta(minutes=15))
     end=due+timedelta(minutes=25)
     while True:

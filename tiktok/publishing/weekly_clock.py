@@ -53,13 +53,21 @@ def action(report, now, day=None, staged=False, container=False, verified=False)
     if verified or day.weekday() != report.weekday:
         return "idle"
     first, _, last = report.due(day)
+    # One inexpensive morning sweep per working day revisits unresolved editions.
+    # After its intended date, an edition can only be verified, never submitted.
+    if day < local.date() <= day+timedelta(days=7) and local.hour == 6 and local.minute < 15:
+        return "verify"
     if local < first-report.lead or local > last+timedelta(hours=12):
         return "idle"
     if local >= last+timedelta(minutes=15):
         return "verify"
     if local.date() != day:
         return "idle"
-    if staged or (container and local >= first-report.cutoff):
+    if staged:
+        return "resume"
+    if report.slot and any(local <= due-report.cutoff for due in report.due(day)):
+        return "stage"
+    if container and local >= first-report.cutoff:
         return "resume"
     if local <= first-report.cutoff:
         return "stage"
@@ -71,7 +79,8 @@ def candidates(now):
     local = now.astimezone(NY)
     return [
         {"report":r.name,"day":day.isoformat()}
-        for day in (local.date()-timedelta(days=1),local.date())
+        for delta in range(8 if local.hour==6 and local.minute<15 else 2)
+        for day in [local.date()-timedelta(days=delta)]
         for r in REPORTS
         if action(r,now,day) != "idle" or action(r,now,day,staged=True) != "idle"
     ]

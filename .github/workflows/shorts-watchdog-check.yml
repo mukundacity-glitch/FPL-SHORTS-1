@@ -1,0 +1,22 @@
+name: Verify independent Shorts watchdog
+on:
+  pull_request:
+    paths:
+      - 'ops/shorts-watchdog/**'
+      - 'tiktok/publishing/weekly_clock.py'
+      - 'shorts/weekly_reports/catalog.py'
+      - '.github/workflows/shorts-watchdog-check.yml'
+permissions:
+  contents: read
+jobs:
+  watchdog-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python3 ops/shorts-watchdog/export_schedule.py --check
+      - run: node --test ops/shorts-watchdog/worker.test.mjs
