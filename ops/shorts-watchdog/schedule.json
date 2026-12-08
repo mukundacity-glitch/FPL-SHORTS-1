@@ -1,0 +1,156 @@
+[
+  {
+    "name": "friday-1",
+    "weekday": 0,
+    "hours": [
+      7,
+      9,
+      9
+    ],
+    "leadMinutes": 195,
+    "cutoffMinutes": 45
+  },
+  {
+    "name": "friday-2",
+    "weekday": 0,
+    "hours": [
+      13,
+      14,
+      14
+    ],
+    "leadMinutes": 255,
+    "cutoffMinutes": 45
+  },
+  {
+    "name": "friday-3",
+    "weekday": 0,
+    "hours": [
+      18,
+      19,
+      19
+    ],
+    "leadMinutes": 255,
+    "cutoffMinutes": 45
+  },
+  {
+    "name": "tuesday-transfer",
+    "weekday": 1,
+    "hours": [
+      7,
+      9,
+      9
+    ],
+    "leadMinutes": 195,
+    "cutoffMinutes": 45
+  },
+  {
+    "name": "tuesday-points-against",
+    "weekday": 1,
+    "hours": [
+      13,
+      13,
+      13
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "saturday-fdr",
+    "weekday": 1,
+    "hours": [
+      18,
+      18,
+      18
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "sunday-watch",
+    "weekday": 2,
+    "hours": [
+      6,
+      6,
+      6
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "sunday-post37",
+    "weekday": 2,
+    "hours": [
+      13,
+      13,
+      13
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "sunday-post01",
+    "weekday": 2,
+    "hours": [
+      19,
+      19,
+      19
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "thursday-team-xg",
+    "weekday": 3,
+    "hours": [
+      7,
+      7,
+      7
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "thursday-defcon",
+    "weekday": 3,
+    "hours": [
+      13,
+      13,
+      13
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "thursday-game-state",
+    "weekday": 3,
+    "hours": [
+      19,
+      19,
+      19
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "friday-chips",
+    "weekday": 4,
+    "hours": [
+      7,
+      7,
+      7
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  },
+  {
+    "name": "friday-opponent-exploit",
+    "weekday": 4,
+    "hours": [
+      13,
+      13,
+      13
+    ],
+    "leadMinutes": 300,
+    "cutoffMinutes": 25
+  }
+]

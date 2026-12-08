@@ -53,6 +53,19 @@ class WeeklyClockTests(unittest.TestCase):
         self.assertEqual(sat.hours,(18,18,18))
         self.assertEqual(action(sat,at(fri,14),fri),"idle")
 
+    def test_native_later_destinations_after_tiktok_cutoff(self):
+        report = next(r for r in REPORTS if r.name == "tuesday-transfer")
+        day = date(2026,12,8)
+        for h,m in [(6,31),(7,30),(8,15)]:
+            self.assertEqual(action(report,at(day,h,m),day),"stage")
+        self.assertEqual(action(report,at(day,8,16),day),"idle")
+        self.assertEqual(tuple(d.hour for d in report.due(day)),(7,9,9))
+
+    def test_aged_reconciliation_cannot_stage(self):
+        report=REPORTS[0]; day=date(2026,12,7)
+        self.assertEqual(action(report,at(day+timedelta(days=7),6,7),day),"verify")
+        self.assertEqual(action(report,at(day+timedelta(days=8),6,7),day),"idle")
+
     def test_extended_lead_fits_runner_timeout(self):
         for report in REPORTS:
             with self.subTest(report=report.name):
@@ -109,6 +122,14 @@ class DeliveryTests(unittest.TestCase):
         self.receipts.clear()
         self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(self.day,7)), "missed")
 
+    def test_aged_unstaged_slots_do_not_repeat_the_missing_alert(self):
+        from datetime import timedelta
+        self.receipts.clear()
+        next_day = self.day + timedelta(days=2)
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(next_day,6)), "idle")
+        self.receipts[self.p+"-tiktok-intent"]={"edition":self.key}
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(next_day,6)), "verify")
+
     def test_intent_is_only_reconciliation_evidence(self):
         self.receipts.clear()
         self.receipts[self.p+"-tiktok-intent"]={"edition":self.key}
@@ -159,3 +180,27 @@ class TriggerTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+class NativeRecoveryTests(unittest.TestCase):
+    def test_missed_tiktok_and_pending_facebook_never_resubmit_and_instagram_still_prepares(self):
+        import run
+        from contextlib import ExitStack
+        day=date(2026,12,8); instant=at(day,7,30); key='a'*64
+        ep={k:1 for k in ('gameweek','next_gameweek','source_snapshot_at','model_computed_at',
+                           'model_retrieved_at','price_source_updated_at','price_update_at')}
+        state=Mock()
+        state.read.side_effect=lambda name: {'edition':key} if name.endswith('facebook-intent') else None
+        buf=Mock(); buf.existing.return_value=None; buf.upload.return_value={'id':'asset','source':'url'}
+        ig=Mock(); ig.find.return_value=None
+        from pathlib import Path
+        with ExitStack() as stack:
+            for name,val in [('now',instant),('State',state),('Buffer',buf),('Instagram',ig),
+                             ('check_rights',None),('verify_connections',None),
+                             ('delivery_copy',Path('verified')),('digest','x'),('caption','caption'),
+                             ('load_package',(Path('verified'),ep,{},key))]:
+                stack.enter_context(patch.object(run,name,return_value=val))
+            with self.assertRaisesRegex(RuntimeError,'facebook'):
+                run.stage(4,Path('.'))
+        buf.schedule.assert_not_called()
+        self.assertEqual([c.args[0] for c in buf.existing.call_args_list],['facebook'])
+        ig.prepare.assert_called_once()

@@ -64,19 +64,18 @@ def stage(root):
     if not timedelta(minutes=10)<due-now<=timedelta(hours=5):
         raise ValueError('Outside Wednesday staging window')
     ep,video=package(root,due,now)
-    verify_connections()
-    b=Buffer(os.environ.get('BUFFER_API_KEY'))
-    ig=Instagram(os.environ.get('META_PAGE_ACCESS_TOKEN'))
     state=State();key=identity(due);prefix=str(due.date())+'-sunday-watch'
     caption=description(ep,key);marker='Edition: '+key[:24]
     asset=None
     def media():
         nonlocal asset
-        if asset is None:asset=b.upload(video)
+        if asset is None:asset=Buffer(os.environ.get("BUFFER_API_KEY")).upload(video)
         return asset
     errors=[]
     for p in CHANNELS:
         try:
+            verify_connections(only=p)
+            b=Buffer(os.environ.get("BUFFER_API_KEY"))
             existing=b.existing(p,due,key)
             if existing:
                 if marker not in (existing.get('text') or '') or existing['status'] not in ('scheduled','sending','sent','buffer'):
@@ -94,6 +93,8 @@ def stage(root):
             print(p,'WATCH scheduled',post['id'])
         except Exception as exc:errors.append(p+': '+type(exc).__name__)
     try:
+        ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+        ig.verify()
         if not ig.find(key) and not state.read(prefix+'-instagram-container'):
             intent=prefix+'-instagram-prepare-intent'
             if state.read(intent):raise ValueError('Prior Instagram prepare intent unresolved')

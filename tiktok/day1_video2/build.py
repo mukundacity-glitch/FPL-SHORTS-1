@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'day1_video1'))
-from build_episode import fresh
+from build_episode import fetch_model
+from forecast_validation import validate_model
 from player_episode import select_basis
 from player_data import enrich
 import notebook_core as core
@@ -30,8 +31,7 @@ def build(snapshot,model,receipt,cache,owned_archive=None):
     now=datetime.now(timezone.utc);b=snapshot['bootstrap'];fixtures=snapshot['fixtures']
     review,upcoming,confirmed=select_basis(b,fixtures,now);period=core.reporting_period(b,fixtures)
     if period['gameweek']!=review['id'] or review['id']!=upcoming['id']-1:raise ValueError('Previous whole gameweek is incomplete: no older substitute')
-    if model['targetGw']!=upcoming['id'] or model['deadlineAt']!=upcoming['deadline_time']:raise ValueError('Forecast target mismatch')
-    fresh(model['computedAt'],now);fresh(model['retrievedAt'],now)
+    validate_model(model,now,upcoming['id'],upcoming['deadline_time'])
     snapshot['period']=period
     limited=cumulative_from_archive(b,period,owned_archive)
     totals={p['id']:p for p in limited['elements']};official={p['id']:p for p in b['elements']};teams={t['id']:t for t in b['teams']}
@@ -84,12 +84,27 @@ def build(snapshot,model,receipt,cache,owned_archive=None):
     episode['ingestion_provider_counts']={p:sum(r['provenance']['provider']==p for r in events) for p in {r['provenance']['provider'] for r in events}}
     return episode
 
+def current_forecast(data, now):
+    event = next(e for e in data['bootstrap']['events'] if e['id']==data['next_gameweek'])
+    # A Premier League season starts in the second half of a calendar year.
+    deadline = datetime.fromisoformat(event['deadline_time'].replace('Z','+00:00'))
+    start = deadline.year if deadline.month >= 7 else deadline.year-1
+    season = f'{start}/{(start+1)%100:02d}'
+    try:
+        validate_model(data.get('model') or {}, now, event['id'], event['deadline_time'], season)
+        return data['model'], data['model_receipt']
+    except ValueError as error:
+        print(f'Embedded model rejected: {error}. Reacquiring from original Vortex forecast archive.', flush=True)
+    with requests.Session() as session:
+        return fetch_model(event['id'], now, session, deadline=event['deadline_time'], season=season)
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--out',type=Path,default=ROOT/'output');parser.add_argument('--archive',type=Path,default=ROOT/'sources/owned_archive.json.gz');args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     data=load_archive(args.archive)
     snapshot={'bootstrap':data['bootstrap'],'fixtures':data['fixtures'],'retrieved_at':data['source_snapshot_at']}
-    episode=build(snapshot,data['model'],data['model_receipt'],ROOT/'data',owned_archive=data)
+    model,receipt=current_forecast(data,datetime.now(timezone.utc))
+    episode=build(snapshot,model,receipt,ROOT/'data',owned_archive=data)
     episode['owned_archive_sha256']=hashlib.sha256(args.archive.read_bytes()).hexdigest()
     (args.out/'episode.json').write_text(json.dumps(episode,ensure_ascii=False,indent=2))
-    print(f"Verified owned GW1–{episode['gameweek']}; {episode['timeline_count']} timelines; 3 slides × 5 players; zero provider calls")
+    print(f"Verified owned GW1–{episode['gameweek']}; {episode['timeline_count']} timelines; 3 slides × 5 players; forecast provenance recorded")
 if __name__=='__main__':main()

@@ -7,8 +7,12 @@ def validate(data,now=None,max_hours=24):
     now=now or datetime.now(timezone.utc)
     if data.get('schema_version')!=1:raise ValueError('Unsupported archive schema')
     for field in ('generated_at','source_snapshot_at'):
-        at=datetime.fromisoformat(data[field].replace('Z','+00:00'))
-        if not timedelta(0)<=now-at<=timedelta(hours=max_hours):raise ValueError('Archive is stale or future-dated')
+        try:
+            at=datetime.fromisoformat(data[field].replace('Z','+00:00'))
+            if at.utcoffset() is None:raise ValueError()
+        except (KeyError,TypeError,AttributeError,ValueError) as error:
+            raise ValueError(f'archive.{field}: invalid timestamp') from error
+        if not timedelta(0)<=now-at<=timedelta(hours=max_hours):raise ValueError(f'archive.{field} is stale or future-dated: {at.isoformat()}')
     through=data['through_gameweek']
     if data['next_gameweek']!=through+1:raise ValueError('Previous/next gameweek mismatch')
     upcoming=[e for e in data['bootstrap']['events'] if datetime.fromisoformat(e['deadline_time'].replace('Z','+00:00'))>now]

@@ -8,6 +8,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import requests
+from forecast_validation import validate_model
 from refresh_data import refresh, API, ROOT
 
 MODEL_REPO = 'mukudahal/FPLVORTEX'
@@ -42,7 +43,7 @@ def github_api_get(session, url, **kwargs):
     return session.get(url,headers=headers,allow_redirects=False,**kwargs)
 
 
-def fetch_model(gameweek, now, session):
+def fetch_model(gameweek, now, session, *, deadline=None, season=None):
     api = f'https://api.github.com/repos/{MODEL_REPO}'
     response = github_api_get(session,f'{api}/commits/main', timeout=(10, 45))
     response.raise_for_status()
@@ -58,18 +59,20 @@ def fetch_model(gameweek, now, session):
                   and p['path'].endswith('.json.gz') and not p['path'].endswith('.outcome.json.gz')]
     if not candidates:
         raise ValueError(f'No Vortex forecast published for next Gameweek {gameweek}')
-    for path in sorted(candidates, reverse=True):
+    rejected = []
+    for path in sorted(candidates, reverse=True)[:12]:
         url = f'https://raw.githubusercontent.com/{MODEL_REPO}/{commit}/{path}'
         response = session.get(url, timeout=(10, 45))
         response.raise_for_status()
         model = json.loads(gzip.decompress(response.content))
-        if model['targetGw'] != gameweek:
+        try:
+            validate_model(model, now, gameweek, deadline, season)
+        except ValueError as error:
+            rejected.append(str(error))
             continue
-        fresh(model['computedAt'], now)
-        fresh(model['retrievedAt'], now)
         return model, {'repository': MODEL_REPO, 'commit': commit, 'path': path, 'url': url,
                        'sha256': hashlib.sha256(response.content).hexdigest()}
-    raise ValueError('No matching fresh Vortex forecast')
+    raise ValueError('No matching fresh Vortex forecast: ' + '; '.join(dict.fromkeys(rejected)))
 
 
 def build(snapshot, live, model, receipt, now, run_id):
