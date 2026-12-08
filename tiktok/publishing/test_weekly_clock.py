@@ -200,6 +200,13 @@ class TriggerTests(unittest.TestCase):
             upstream={"name":"Refresh official FPL data","event":"schedule","conclusion":"success",
                       "head_branch":"main","head_repository":{"full_name":REPO}}
             check("workflow_run",{"workflow_run":upstream},True)
+            heartbeat=dict(upstream,name="Shorts scheduler heartbeat")
+            check("workflow_run",{"workflow_run":heartbeat},True)
+            check("workflow_run",{"workflow_run":dict(heartbeat,event="workflow_dispatch")},False)
+            check("workflow_run",{"workflow_run":dict(heartbeat,conclusion="failure")},False)
+            check("workflow_run",{"workflow_run":dict(heartbeat,head_branch="other")},False)
+            check("workflow_run",{"workflow_run":dict(heartbeat,head_repository={"full_name":"other/repo"})},False)
+            check("workflow_run",{"workflow_run":dict(upstream,name="Unapproved workflow")},False)
             for field,value in (("event","pull_request"),("conclusion","failure"),("head_branch","other")):
                 check("workflow_run",{"workflow_run":dict(upstream,**{field:value})},False)
 
