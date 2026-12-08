@@ -53,6 +53,13 @@ class WeeklyClockTests(unittest.TestCase):
         self.assertEqual(sat.hours,(18,18,18))
         self.assertEqual(action(sat,at(fri,14),fri),"idle")
 
+    def test_extended_lead_fits_runner_timeout(self):
+        for report in REPORTS:
+            with self.subTest(report=report.name):
+                gap=timedelta(hours=report.hours[-1]-report.hours[0])
+                self.assertLessEqual(report.lead+gap+timedelta(minutes=25),timedelta(minutes=340))
+                self.assertGreaterEqual(report.lead,timedelta(hours=3,minutes=15))
+
 class DeliveryTests(unittest.TestCase):
     def setUp(self):
         self.r=next(r for r in REPORTS if r.name=="sunday-watch")

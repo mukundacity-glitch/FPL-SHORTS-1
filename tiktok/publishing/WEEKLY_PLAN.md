@@ -26,7 +26,8 @@ control the current schedule.
 There are 14 weekly videos (nine Monday–Wednesday plus five Thursday–Friday). No weekend delivery slots.
 
 GitHub produces fresh media and stages each edition during its own same-day
-window. An empty Buffer queue before that window is normal. PR and ordinary manual
+window. Lead time is up to five hours, bounded by the gap between the first
+and last platform deadlines and the hosted runner time limit. An empty Buffer queue before that window is normal. PR and ordinary manual
 preview runs never publish. The central workflow has an explicit live recovery
 input for main only; it cannot backdate a missed slot. Successful scheduled
 main data refreshes provide an additional trigger. Missing edition evidence
