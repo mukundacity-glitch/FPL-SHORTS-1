@@ -86,11 +86,29 @@ class DeliveryTests(unittest.TestCase):
         self.ig=Mock()
         self.ig.find.return_value={"id":"ig","permalink":"https://instagram.com/p/test/",
                                        "timestamp":self.r.due(self.day)[-1].isoformat()}
-        self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-09T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24]}]
+        self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-09T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24],"schedulingType":"automatic",
+                            "externalLink":"https://"+platform+".com/post/test"}]
                    for platform,channel in __import__("native").CHANNELS.items()}
         self.buffer.posts.side_effect=lambda channel,*args:self.rows[channel]
     def test_verify_exact_slot_actual_sent(self):
         self.assertEqual(set(weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)["posts"]),{"tiktok","facebook","instagram"})
+    def test_notification_or_missing_platform_link_not_confirmed(self):
+        row=next(iter(self.rows.values()))[0]
+        original=dict(row)
+        for change in ({"schedulingType":"notification"},{"externalLink":None},{"externalLink":"https://tiktok.com.invalid/video/1"},{"externalLink":"https://buffer.com/post/1"}):
+            with self.subTest(change=change):
+                row.clear(); row.update(original,**change)
+                with self.assertRaisesRegex(ValueError,"automatic publication link not confirmed"):
+                    weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        row.clear(); row.update(original)
+        self.assertEqual(set(weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)["platform_links"]),{"tiktok","facebook","instagram"})
+
+    def test_buffer_timestamp_outside_window_not_confirmed(self):
+        row=next(iter(self.rows.values()))[0]
+        row["sentAt"]=(self.r.due(self.day)[0]+timedelta(minutes=26)).isoformat()
+        with self.assertRaisesRegex(ValueError,"publication outside the configured window"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+
     def test_queued_is_not_sent(self):
         next(iter(self.rows.values()))[0]["status"]="scheduled"
         with self.assertRaisesRegex(ValueError,"not confirmed sent"):

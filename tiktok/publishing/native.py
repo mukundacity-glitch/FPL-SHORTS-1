@@ -179,7 +179,7 @@ class Buffer:
         query = """query Posts($input:PostsInput!, $after:String) {
           posts(first:100, after:$after, input:$input) {
             pageInfo { hasNextPage endCursor }
-            edges { node { id text status dueAt sentAt channelId assets { id source } } }
+            edges { node { id text status dueAt sentAt channelId schedulingType externalLink assets { id source } } }
           }
         }"""
         after = None

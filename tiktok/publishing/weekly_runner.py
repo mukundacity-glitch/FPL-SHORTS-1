@@ -91,6 +91,7 @@ def verify_delivery(report, day, state, buffer, ig):
     from native import CHANNELS, timestamp
     marker="Edition: "+key[:24]
     receipts={}
+    links={}
     for platform,due in zip(("tiktok","facebook"),report.due(day)[:2]):
         rows=list(buffer.posts(CHANNELS[platform],due-timedelta(seconds=1),due+timedelta(seconds=1)))
         matching=[r for r in rows if r.get("dueAt") and timestamp(r["dueAt"])==due]
@@ -100,7 +101,24 @@ def verify_delivery(report, day, state, buffer, ig):
                 or marker not in (matching[0].get("text") or "")
                 or (receipt and receipt["id"]!=matching[0]["id"])):
             raise ValueError(f"{report.name}: {platform} exact slot not confirmed sent")
-        receipts[platform]=matching[0]["id"]
+        post=matching[0]
+        from urllib.parse import urlsplit
+        link=post.get("externalLink")
+        parsed=urlsplit(link) if isinstance(link,str) else None
+        host=parsed.hostname if parsed else None
+        domain={"tiktok":"tiktok.com","facebook":"facebook.com"}[platform]
+        if (post.get("schedulingType")!="automatic" or not parsed or parsed.scheme!="https"
+                or not host or not (host==domain or host.endswith("."+domain))
+                or parsed.username or parsed.password or not parsed.path.strip("/")):
+            raise ValueError(f"{report.name}: {platform} automatic publication link not confirmed")
+        try:
+            published_at=timestamp(post["sentAt"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(f"{report.name}: {platform} invalid publication timestamp") from None
+        if not due <= published_at <= due+timedelta(minutes=25):
+            raise ValueError(f"{report.name}: {platform} publication outside the configured window")
+        receipts[platform]=post["id"]
+        links[platform]=link
     found=ig.find(key)
     receipt=state.read(p+"-instagram-result")
     if not found or not found.get("permalink") or (receipt and receipt["id"]!=found["id"]):
@@ -113,7 +131,8 @@ def verify_delivery(report, day, state, buffer, ig):
     if not instagram_due <= published_at <= instagram_due + timedelta(minutes=15):
         raise ValueError(f"{report.name}: Instagram post is outside the configured window")
     receipts["instagram"]=found["id"]
-    return {"edition":key,"posts":receipts,"instagram_published_at":published_at.isoformat(),
+    links["instagram"]=found["permalink"]
+    return {"edition":key,"posts":receipts,"platform_links":links,"instagram_published_at":published_at.isoformat(),
             "confirmed_at":utcnow().isoformat()}
 
 def finish(report,day,state,mode):
