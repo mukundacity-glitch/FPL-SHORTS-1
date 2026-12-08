@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'publishing'))
 from native import Buffer, Instagram, NY, CHANNELS, MUSIC, digest, timestamp
-from run import State, check_rights, verify_connections
+from run import State, check_rights, verify_connections, check_live_trigger
 
 def clock():
     return datetime.now(timezone.utc)
@@ -53,8 +53,7 @@ def description(ep,key):
     return (f"FPL VORTEX | GW{ep['gameweek']} Fixture Difficulty Rating. Next eight gameweeks: easiest runs, three difficult runs, projected goals and clean sheet probabilities. Next-round targets: "+', '.join(names[i] for i in ep['next_targets'])+". Two players per club ranked using original Vortex projections. Model estimates, not guarantees. AI-assisted video.\nEdition: "+key[:24]+"\n#FPL #FantasyPremierLeague #FPLVortex #FDR #FPLTips")
 
 def live_guard():
-    if os.environ.get('GITHUB_REPOSITORY')!='mukundacity-glitch/FPL-SHORTS-1' or os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_EVENT_NAME')!='schedule':
-        raise ValueError('No publishing outside scheduled main workflow')
+    check_live_trigger()
     check_rights()
 
 def stage(root):

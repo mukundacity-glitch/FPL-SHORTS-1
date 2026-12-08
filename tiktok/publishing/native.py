@@ -141,6 +141,20 @@ def delivery_copy(master, target):
         raise ValueError("Delivery video contract mismatch")
     return target
 
+def read_retry(request, safe):
+    import time
+    for attempt in range(3 if safe else 1):
+        try:
+            response = request()
+        except (requests.ConnectionError, requests.Timeout):
+            if not safe or attempt == 2:
+                raise
+        else:
+            if not safe or response.status_code not in (429,500,502,503,504) or attempt == 2:
+                return response
+        time.sleep(2 ** attempt)
+
+
 class Buffer:
     def __init__(self, key, session=None):
         if not key:
@@ -149,7 +163,8 @@ class Buffer:
         self.s.headers["Authorization"] = "Bearer " + key
 
     def gql(self, query, variables=None):
-        r = self.s.post("https://api.buffer.com", json={"query": query, "variables": variables or {}}, timeout=(15, 90), allow_redirects=False)
+        # Read-only GraphQL queries can be retried; mutations cannot be blindly replayed.
+        r = read_retry(lambda: self.s.post("https://api.buffer.com", json={"query": query, "variables": variables or {}}, timeout=(15, 90), allow_redirects=False), query.lstrip().startswith("query"))
         if r.status_code != 200:
             raise RuntimeError(f"Buffer HTTP {r.status_code}")
         body = r.json()
@@ -257,7 +272,7 @@ class Instagram:
         self.s.headers["Authorization"] = "Bearer " + token
         self.base = "https://graph.facebook.com/v26.0/"
     def call(self, path, method="GET", **params):
-        r = self.s.request(method, self.base+path, **({"params":params} if method=="GET" else {"data":params}), timeout=(15,90), allow_redirects=False)
+        r = read_retry(lambda: self.s.request(method, self.base+path, **({"params":params} if method=="GET" else {"data":params}), timeout=(15,90), allow_redirects=False), method=="GET")
         if r.status_code != 200:
             raise RuntimeError(f"Meta HTTP {r.status_code}")
         result = r.json()

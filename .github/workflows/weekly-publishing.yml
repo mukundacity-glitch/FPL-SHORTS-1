@@ -5,12 +5,20 @@ on:
       - 'tiktok/publishing/**'
       - 'shorts/weekly_reports/**'
       - '.github/workflows/weekly-publishing.yml'
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 'Recover due editions on main only; preserve exact times and existing posts'
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: ['Refresh official FPL data']
+    branches: [main]
+    types: [completed]
   # Multiple independent opportunities. Route by actual Eastern time, not by cron identity.
   # Friday UTC includes Thursday evening reconciliation and Friday staging/delivery.
   schedule:
-    - cron: '17,47 * * * 1,2,3'
-    - cron: '17,47 * * * 4'
-    - cron: '17,47 * * * 5'
+    - cron: '7,22,37,52 * * * 1,2,3,4,5'
     # Reconcile Friday's final slot only. No Saturday or Sunday report is defined.
     - cron: '17,47 0-5 * * 6'
 permissions:
@@ -31,7 +39,12 @@ jobs:
       - run: python -m unittest discover -s tiktok/publishing -p 'test_weekly*.py' -v
       - run: python -m compileall -q tiktok/publishing/weekly_clock.py tiktok/publishing/weekly_runner.py
   plan:
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.live == true) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -109,6 +122,9 @@ jobs:
         run: |
           set -euo pipefail
           cd "$FOLDER"
+          if [[ "$REPORT" == friday-2 || "$REPORT" == friday-3 ]]; then
+            python ../publishing/download_archive.py sources/owned_archive.json.gz
+          fi
           python -m unittest -v
           case "$REPORT" in
             thursday-team-xg|thursday-defcon|thursday-game-state|friday-chips|friday-opponent-exploit)
@@ -116,7 +132,6 @@ jobs:
               python -u produce.py --report "$REPORT"
               ;;
             friday-2|friday-3)
-              python ../publishing/download_archive.py sources/owned_archive.json.gz
               python -u produce.py
               if [[ "$SLOT" == 2 ]]; then python social_copy.py; fi
               ;;
@@ -158,13 +173,22 @@ jobs:
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: python tiktok/publishing/weekly_runner.py stage --report "$REPORT" --day "$DAY"
       - name: Publish at unchanged Instagram time and verify actual delivery
-        if: steps.gate.outputs.mode != 'idle'
+        if: steps.gate.outputs.mode != 'idle' && steps.gate.outputs.mode != 'missed'
         env:
           GH_TOKEN: ${{ github.token }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
           MODE: ${{ steps.gate.outputs.mode }}
         run: python tiktok/publishing/weekly_runner.py finish --report "$REPORT" --day "$DAY" --mode "$MODE"
+      - name: Report missed staging without a false success
+        if: steps.gate.outputs.mode == 'missed'
+        run: |
+          echo "::error::No staging or publication evidence for $REPORT on $DAY; fixed slot missed. No duplicate or late post submitted."
+          echo "### Missed publishing slot: $REPORT / $DAY" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Record failed delivery
+        if: failure()
+        run: echo "Delivery not confirmed for $REPORT / $DAY. Inspect staging and persistent receipts before any retry." >> "$GITHUB_STEP_SUMMARY"
   report-preview:
     name: Real report and offline video (no publishing)
     if: github.event_name == 'pull_request'

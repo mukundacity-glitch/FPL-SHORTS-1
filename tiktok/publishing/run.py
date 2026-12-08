@@ -9,6 +9,9 @@ from pathlib import Path
 
 import requests
 from native import Buffer, Instagram, NY, CHANNELS, caption, delivery_copy, digest, load_package, require_fresh, require_transfer_fresh, slot_time
+from trigger_guard import check_live_trigger
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 def now():
     return datetime.now(timezone.utc)
@@ -17,6 +20,7 @@ class State:
     """Write-once, per-operation receipts via GitHub contents API, no secrets in state."""
     def __init__(self):
         self.s = requests.Session()
+        self.s.mount("https://", HTTPAdapter(max_retries=Retry(total=3, backoff_factor=1, status_forcelist=(429,500,502,503,504), allowed_methods=frozenset({"GET"}), respect_retry_after_header=False, raise_on_status=False)))
         self.s.headers.update({"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json"})
         self.base = "https://api.github.com/repos/"+os.environ["GITHUB_REPOSITORY"]+"/contents/tiktok/publishing/ledger/"
     def read(self, name):

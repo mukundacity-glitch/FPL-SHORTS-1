@@ -24,7 +24,7 @@ class Report:
 
     @property
     def lead(self):
-        return timedelta(hours=3, minutes=15) if self.slot else timedelta(hours=5)
+        return timedelta(hours=5)
 
     @property
     def cutoff(self):

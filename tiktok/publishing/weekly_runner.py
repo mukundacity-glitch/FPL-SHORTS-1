@@ -16,11 +16,8 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 def guard():
-    if (os.environ.get("GITHUB_REPOSITORY") != "mukundacity-glitch/FPL-SHORTS-1"
-            or os.environ.get("GITHUB_REF") != "refs/heads/main"
-            or os.environ.get("GITHUB_EVENT_NAME") != "schedule"):
-        raise ValueError("Weekly live runner requires scheduled main")
-    from run import check_rights
+    from run import check_rights, check_live_trigger
+    check_live_trigger()
     check_rights()
 
 def emit(name, value):
@@ -32,10 +29,13 @@ def prefix(report, day):
 
 def gate(report, day, state, now):
     p = prefix(report,day)
-    return action(report,now,day,
+    mode = action(report,now,day,
                   staged=bool(state.read(p+"-weekly-staged")),
                   container=bool(state.read(p+"-instagram-container")),
                   verified=bool(state.read(p+"-weekly-verified")))
+    if mode == "verify" and not edition_evidence(state,p):
+        return "missed"
+    return mode
 
 def run_publisher(report, command):
     args = [sys.executable, str(ROOT/report.publisher), command]
@@ -62,12 +62,22 @@ def wait_until(when):
             return
         time.sleep(min(remaining,30))
 
-def edition_key(state,p):
-    for suffix in ("-instagram-container","-tiktok-result","-facebook-result"):
+def edition_evidence(state,p):
+    # Intents can identify an edition for read-only reconciliation, never prove delivery.
+    keys = set()
+    for suffix in ("-instagram-container","-tiktok-result","-facebook-result",
+                   "-instagram-result","-tiktok-intent","-facebook-intent",
+                   "-instagram-prepare-intent","-instagram-publish-intent","-instagram-intent"):
         receipt=state.read(p+suffix)
         if receipt and receipt.get("edition"):
-            return receipt["edition"]
-    raise ValueError("No verified edition receipt")
+            keys.add(receipt["edition"])
+    return keys
+
+def edition_key(state,p):
+    keys=edition_evidence(state,p)
+    if len(keys)!=1:
+        raise ValueError("No unique edition evidence; reconcile before retry")
+    return next(iter(keys))
 
 def verify_delivery(report, day, state, buffer, ig):
     """Validate exact due times, matching edition, sentAt and public Instagram media."""
@@ -151,6 +161,8 @@ def main():
     parser.add_argument("--mode",choices=("stage","resume","verify"))
     args=parser.parse_args()
     if args.command=="plan":
+        from trigger_guard import check_live_trigger
+        check_live_trigger()
         items=candidates(utcnow())
         emit("matrix",json.dumps({"include":items},separators=(",",":")))
         emit("has_work",str(bool(items)).lower())

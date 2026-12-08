@@ -6,7 +6,7 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parents[1]/"tiktok/publishing"))
 from native import Buffer,Instagram,NY,CHANNELS,MUSIC,digest,timestamp
-from run import State,check_rights,verify_connections
+from run import State,check_rights,verify_connections, check_live_trigger
 
 def clock():return datetime.now(timezone.utc)
 
@@ -49,8 +49,7 @@ def caption(ep,key):
     return f"FPL VORTEX | Post 1/51 | Fixture Guide {ep['scope']}. "+picks+". Official six-gameweek average FDR, original Telegram fixture guide ranking. Season xG, xA and points may include provisional data. AI-assisted video.\nEdition: "+key[:24]+"\n#FPL #FPLVortex #FantasyPremierLeague #FDR #FPLTips"
 
 def guard():
-    if (os.environ.get("GITHUB_REPOSITORY"),os.environ.get("GITHUB_REF"),os.environ.get("GITHUB_EVENT_NAME"))!=("mukundacity-glitch/FPL-SHORTS-1","refs/heads/main","schedule"):
-        raise ValueError("Scheduled main workflow only")
+    check_live_trigger()
     check_rights()
 
 def stage(root):
