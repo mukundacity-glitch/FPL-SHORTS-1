@@ -86,11 +86,29 @@ class DeliveryTests(unittest.TestCase):
         self.ig=Mock()
         self.ig.find.return_value={"id":"ig","permalink":"https://instagram.com/p/test/",
                                        "timestamp":self.r.due(self.day)[-1].isoformat()}
-        self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-09T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24]}]
+        self.rows={channel:[{"id":platform,"status":"sent","sentAt":"2026-12-09T11:00:00+00:00","dueAt":self.r.due(self.day)[0].isoformat(),"text":"Edition: "+self.key[:24],"schedulingType":"automatic",
+                            "externalLink":"https://"+platform+".com/post/test"}]
                    for platform,channel in __import__("native").CHANNELS.items()}
         self.buffer.posts.side_effect=lambda channel,*args:self.rows[channel]
     def test_verify_exact_slot_actual_sent(self):
         self.assertEqual(set(weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)["posts"]),{"tiktok","facebook","instagram"})
+    def test_notification_or_missing_platform_link_not_confirmed(self):
+        row=next(iter(self.rows.values()))[0]
+        original=dict(row)
+        for change in ({"schedulingType":"notification"},{"externalLink":None},{"externalLink":"https://tiktok.com.invalid/video/1"},{"externalLink":"https://buffer.com/post/1"}):
+            with self.subTest(change=change):
+                row.clear(); row.update(original,**change)
+                with self.assertRaisesRegex(ValueError,"automatic publication link not confirmed"):
+                    weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        row.clear(); row.update(original)
+        self.assertEqual(set(weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)["platform_links"]),{"tiktok","facebook","instagram"})
+
+    def test_buffer_timestamp_outside_window_not_confirmed(self):
+        row=next(iter(self.rows.values()))[0]
+        row["sentAt"]=(self.r.due(self.day)[0]+timedelta(minutes=26)).isoformat()
+        with self.assertRaisesRegex(ValueError,"publication outside the configured window"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+
     def test_queued_is_not_sent(self):
         next(iter(self.rows.values()))[0]["status"]="scheduled"
         with self.assertRaisesRegex(ValueError,"not confirmed sent"):
@@ -112,6 +130,32 @@ class DeliveryTests(unittest.TestCase):
         del self.ig.find.return_value["timestamp"]
         with self.assertRaisesRegex(ValueError,"missing or invalid"):
             weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+
+    def test_stage_retry_reconciles_same_edition_without_moving_slot(self):
+        import subprocess
+        failure = subprocess.CalledProcessError(1, ["publisher"])
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,4)), \
+             patch.object(weekly_runner,"run_publisher",side_effect=[failure,None]) as pub, \
+             patch.object(weekly_runner.time,"sleep") as sleep:
+            weekly_runner.stage(self.r,self.day,self.state)
+        self.assertEqual(pub.call_count,2)
+        self.assertEqual(pub.call_args_list[0],pub.call_args_list[1])
+        sleep.assert_called_once_with(30)
+        self.state.write.assert_called_once()
+
+    def test_stage_retry_cannot_cross_cutoff(self):
+        import subprocess
+        failure = subprocess.CalledProcessError(1, ["publisher"])
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,5,49)), \
+             patch.object(weekly_runner,"run_publisher",side_effect=failure) as pub, \
+             patch.object(weekly_runner.time,"sleep") as sleep:
+            with self.assertRaises(subprocess.CalledProcessError):
+                weekly_runner.stage(self.r,self.day,self.state)
+        pub.assert_called_once()
+        sleep.assert_not_called()
+        self.state.write.assert_not_called()
 
     def test_no_late_submission(self):
         with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)),patch.object(weekly_runner,"run_publisher") as pub:
@@ -158,11 +202,41 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(wait.call_args_list[0].args,(self.r.due(self.day)[-1],))
         self.state.write.assert_called_once()
 
-    def test_missing_container_cannot_report_early_success(self):
+    def test_missing_container_does_not_skip_other_destinations(self):
+        import native
         self.receipts.clear()
-        with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,4)):
-            with self.assertRaisesRegex(ValueError,"No prepared Instagram container"):
-                weekly_runner.finish(self.r,self.day,self.state,"stage")
+        self.receipts[self.p+"-tiktok-intent"] = {"edition": self.key}
+        self.ig.find.return_value = None
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)), \
+             patch.object(weekly_runner,"wait_until"), \
+             patch.object(native,"Instagram",return_value=self.ig), \
+             patch.object(native,"Buffer",return_value=self.buffer):
+            with self.assertRaisesRegex(ValueError,"Instagram publication not confirmed"):
+                weekly_runner.finish(self.r,self.day,self.state,"verify")
+        self.assertEqual(self.buffer.posts.call_count, 2)
+        self.state.write.assert_not_called()
+
+    def test_tiktok_failure_does_not_hide_facebook_or_instagram(self):
+        self.rows[__import__("native").CHANNELS["tiktok"]][0]["status"] = "error"
+        self.rows[__import__("native").CHANNELS["facebook"]][0]["status"] = "scheduled"
+        with self.assertRaisesRegex(ValueError,"tiktok.*error.*facebook.*scheduled"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        self.assertEqual(self.buffer.posts.call_count,2)
+        self.ig.find.assert_called_once_with(self.key)
+        self.state.write.assert_not_called()
+
+    def test_provider_failure_is_isolated_and_sanitized(self):
+        def query(channel,*args):
+            if channel == __import__("native").CHANNELS["tiktok"]:
+                raise RuntimeError("private provider details")
+            return self.rows[channel]
+        self.buffer.posts.side_effect = query
+        with self.assertRaisesRegex(ValueError,"tiktok verification unavailable") as ctx:
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        self.assertNotIn("private provider details",str(ctx.exception))
+        self.assertEqual(self.buffer.posts.call_count,2)
+        self.ig.find.assert_called_once_with(self.key)
 
     def test_verified_receipt_skips_repeat(self):
         self.receipts[self.p+"-weekly-verified"]={"posts":{}}
@@ -202,6 +276,9 @@ class TriggerTests(unittest.TestCase):
             check("workflow_run",{"workflow_run":upstream},True)
             heartbeat=dict(upstream,name="Shorts scheduler heartbeat")
             check("workflow_run",{"workflow_run":heartbeat},True)
+            producer=dict(upstream,name="Produce FPL three-report post")
+            check("workflow_run",{"workflow_run":producer},True)
+            check("workflow_run",{"workflow_run":dict(producer,event="push")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,event="workflow_dispatch")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,conclusion="failure")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,head_branch="other")},False)
