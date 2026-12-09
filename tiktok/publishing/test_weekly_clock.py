@@ -176,11 +176,41 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(wait.call_args_list[0].args,(self.r.due(self.day)[-1],))
         self.state.write.assert_called_once()
 
-    def test_missing_container_cannot_report_early_success(self):
+    def test_missing_container_does_not_skip_other_destinations(self):
+        import native
         self.receipts.clear()
-        with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,4)):
-            with self.assertRaisesRegex(ValueError,"No prepared Instagram container"):
-                weekly_runner.finish(self.r,self.day,self.state,"stage")
+        self.receipts[self.p+"-tiktok-intent"] = {"edition": self.key}
+        self.ig.find.return_value = None
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)), \
+             patch.object(weekly_runner,"wait_until"), \
+             patch.object(native,"Instagram",return_value=self.ig), \
+             patch.object(native,"Buffer",return_value=self.buffer):
+            with self.assertRaisesRegex(ValueError,"Instagram publication not confirmed"):
+                weekly_runner.finish(self.r,self.day,self.state,"verify")
+        self.assertEqual(self.buffer.posts.call_count, 2)
+        self.state.write.assert_not_called()
+
+    def test_tiktok_failure_does_not_hide_facebook_or_instagram(self):
+        self.rows[__import__("native").CHANNELS["tiktok"]][0]["status"] = "error"
+        self.rows[__import__("native").CHANNELS["facebook"]][0]["status"] = "scheduled"
+        with self.assertRaisesRegex(ValueError,"tiktok.*error.*facebook.*scheduled"):
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        self.assertEqual(self.buffer.posts.call_count,2)
+        self.ig.find.assert_called_once_with(self.key)
+        self.state.write.assert_not_called()
+
+    def test_provider_failure_is_isolated_and_sanitized(self):
+        def query(channel,*args):
+            if channel == __import__("native").CHANNELS["tiktok"]:
+                raise RuntimeError("private provider details")
+            return self.rows[channel]
+        self.buffer.posts.side_effect = query
+        with self.assertRaisesRegex(ValueError,"tiktok verification unavailable") as ctx:
+            weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
+        self.assertNotIn("private provider details",str(ctx.exception))
+        self.assertEqual(self.buffer.posts.call_count,2)
+        self.ig.find.assert_called_once_with(self.key)
 
     def test_verified_receipt_skips_repeat(self):
         self.receipts[self.p+"-weekly-verified"]={"posts":{}}

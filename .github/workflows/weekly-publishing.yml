@@ -207,7 +207,10 @@ jobs:
           exit 1
       - name: Record failed delivery
         if: failure()
-        run: echo "Delivery not confirmed for $REPORT / $DAY. Inspect staging and persistent receipts before any retry." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "::error::Delivery incomplete for $REPORT / $DAY. Check individual platform publication proof."
+          echo "### Delivery incomplete: $REPORT / $DAY" >> "$GITHUB_STEP_SUMMARY"
+          echo "Inspect platform-specific verification logs and persistent receipts before retrying. A rendered artifact or accepted queue item is not publication proof." >> "$GITHUB_STEP_SUMMARY"
   report-preview:
     name: Real report and offline video (no publishing)
     if: github.event_name == 'pull_request'

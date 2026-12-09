@@ -50,3 +50,7 @@ and weekly verification receipt.
 
 WC/FH and the legacy Telegram-Bot route are outside this schedule. Their
 cutover requirements and destinations are unchanged.
+
+### Delivery evidence and recovery
+
+Each destination is inspected independently, even when another provider fails. Buffer automatic publication must include its matching edition, exact due time, actual send timestamp within the existing verification window and destination permalink. Instagram requires the matching media and permalink within its original window. The job prints a per-platform proof summary and fails unless all three are confirmed. Read-only verification is retried within the existing bounded window; ambiguous write intents are never replayed. The configured FPL Buffer organization and channel identity remain authoritative; do not substitute another personal Buffer organization. GitHub failure annotations and job summaries expose missed or unconfirmed slots. The checked-in external watchdog is not an active deployment until an authorized host and repository-scoped credential are configured.

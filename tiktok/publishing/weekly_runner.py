@@ -84,56 +84,100 @@ def edition_key(state,p):
         raise ValueError("No unique edition evidence; reconcile before retry")
     return next(iter(keys))
 
-def verify_delivery(report, day, state, buffer, ig):
-    """Validate exact due times, matching edition, sentAt and public Instagram media."""
-    p=prefix(report,day)
-    key=edition_key(state,p)
-    from native import CHANNELS, timestamp
-    marker="Edition: "+key[:24]
-    receipts={}
-    links={}
-    for platform,due in zip(("tiktok","facebook"),report.due(day)[:2]):
-        rows=list(buffer.posts(CHANNELS[platform],due-timedelta(seconds=1),due+timedelta(seconds=1)))
-        matching=[r for r in rows if r.get("dueAt") and timestamp(r["dueAt"])==due]
-        receipt=state.read(p+"-"+platform+"-result")
-        if (len(matching)!=1 or matching[0].get("status")!="sent"
-                or not matching[0].get("sentAt")
-                or marker not in (matching[0].get("text") or "")
-                or (receipt and receipt["id"]!=matching[0]["id"])):
-            raise ValueError(f"{report.name}: {platform} exact slot not confirmed sent")
-        post=matching[0]
-        from urllib.parse import urlsplit
-        link=post.get("externalLink")
-        parsed=urlsplit(link) if isinstance(link,str) else None
-        host=parsed.hostname if parsed else None
-        domain={"tiktok":"tiktok.com","facebook":"facebook.com"}[platform]
-        if (post.get("schedulingType")!="automatic" or not parsed or parsed.scheme!="https"
-                or not host or not (host==domain or host.endswith("."+domain))
-                or parsed.username or parsed.password or not parsed.path.strip("/")):
-            raise ValueError(f"{report.name}: {platform} automatic publication link not confirmed")
-        try:
-            published_at=timestamp(post["sentAt"])
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise ValueError(f"{report.name}: {platform} invalid publication timestamp") from None
-        if not due <= published_at <= due+timedelta(minutes=25):
-            raise ValueError(f"{report.name}: {platform} publication outside the configured window")
-        receipts[platform]=post["id"]
-        links[platform]=link
-    found=ig.find(key)
-    receipt=state.read(p+"-instagram-result")
-    if not found or not found.get("permalink") or (receipt and receipt["id"]!=found["id"]):
-        raise ValueError(f"{report.name}: Instagram publication not confirmed")
+class DeliveryProofError(ValueError):
+    """Sanitized, locally generated delivery verification failure."""
+
+
+def platform_link(link, domain):
+    from urllib.parse import urlsplit
     try:
-        published_at=timestamp(found["timestamp"])
+        parsed = urlsplit(link) if isinstance(link, str) else None
+        host = parsed.hostname if parsed else None
+        return bool(parsed and parsed.scheme == "https" and host
+                    and (host == domain or host.endswith("." + domain))
+                    and not parsed.username and not parsed.password
+                    and parsed.path.strip("/"))
+    except ValueError:
+        return False
+
+
+def verify_buffer_platform(report, day, state, buffer, platform, due, key):
+    from native import CHANNELS, timestamp
+    if buffer is None:
+        raise DeliveryProofError(f"{platform} client unavailable")
+    rows = list(buffer.posts(CHANNELS[platform], due-timedelta(seconds=1),
+                             due+timedelta(seconds=1)))
+    matching = [r for r in rows if r.get("dueAt") and timestamp(r["dueAt"]) == due]
+    receipt = state.read(prefix(report, day) + "-" + platform + "-result")
+    if (len(matching) != 1 or matching[0].get("status") != "sent"
+            or not matching[0].get("sentAt")
+            or "Edition: " + key[:24] not in (matching[0].get("text") or "")
+            or (receipt and receipt["id"] != matching[0]["id"])):
+        statuses = [r.get("status") for r in matching]
+        status = statuses[0] if len(statuses) == 1 and statuses[0] in (
+            "scheduled", "sending", "error", "sent", "draft", "buffer") else "missing/ambiguous"
+        raise DeliveryProofError(f"{platform} exact slot not confirmed sent ({status})")
+    post = matching[0]
+    link = post.get("externalLink")
+    if post.get("schedulingType") != "automatic" or not platform_link(link, platform + ".com"):
+        raise DeliveryProofError(f"{platform} automatic publication link not confirmed")
+    try:
+        published_at = timestamp(post["sentAt"])
     except (KeyError, TypeError, ValueError, AttributeError):
-        raise ValueError(f"{report.name}: Instagram timestamp is missing or invalid") from None
-    instagram_due=report.due(day)[-1]
-    if not instagram_due <= published_at <= instagram_due + timedelta(minutes=15):
-        raise ValueError(f"{report.name}: Instagram post is outside the configured window")
-    receipts["instagram"]=found["id"]
-    links["instagram"]=found["permalink"]
-    return {"edition":key,"posts":receipts,"platform_links":links,"instagram_published_at":published_at.isoformat(),
-            "confirmed_at":utcnow().isoformat()}
+        raise DeliveryProofError(f"{platform} invalid publication timestamp") from None
+    if not due <= published_at <= due + timedelta(minutes=25):
+        raise DeliveryProofError(f"{platform} publication outside the configured window")
+    return post["id"], link
+
+
+def verify_instagram_platform(report, day, state, ig, key):
+    from native import timestamp
+    if ig is None:
+        raise DeliveryProofError("Instagram client unavailable")
+    found = ig.find(key)
+    receipt = state.read(prefix(report, day) + "-instagram-result")
+    if (not found or not platform_link(found.get("permalink"), "instagram.com")
+            or (receipt and receipt["id"] != found["id"])):
+        raise DeliveryProofError("Instagram publication not confirmed")
+    try:
+        published_at = timestamp(found["timestamp"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise DeliveryProofError("Instagram timestamp is missing or invalid") from None
+    due = report.due(day)[-1]
+    if not due <= published_at <= due + timedelta(minutes=15):
+        raise DeliveryProofError("Instagram post is outside the configured window")
+    return found["id"], found["permalink"], published_at.isoformat()
+
+
+def verify_delivery(report, day, state, buffer, ig):
+    """Inspect every destination independently; only all three proofs certify delivery."""
+    key = edition_key(state, prefix(report, day))
+    receipts, links, errors = {}, {}, []
+    for platform, due in zip(("tiktok", "facebook"), report.due(day)[:2]):
+        try:
+            receipts[platform], links[platform] = verify_buffer_platform(
+                report, day, state, buffer, platform, due, key)
+        except DeliveryProofError as exc:
+            errors.append(str(exc))
+        except Exception as exc:
+            # Provider/transport exceptions can contain response bodies or credentials.
+            errors.append(f"{platform} verification unavailable ({type(exc).__name__})")
+    instagram_at = None
+    try:
+        receipts["instagram"], links["instagram"], instagram_at = verify_instagram_platform(
+            report, day, state, ig, key)
+    except DeliveryProofError as exc:
+        errors.append(str(exc))
+    except Exception as exc:
+        errors.append(f"instagram verification unavailable ({type(exc).__name__})")
+    print("Platform publication proof:", json.dumps(
+        {p: ("confirmed" if p in receipts else "unconfirmed")
+         for p in ("tiktok", "facebook", "instagram")}, sort_keys=True))
+    if errors:
+        raise DeliveryProofError(f"{report.name}: " + "; ".join(errors))
+    return {"edition": key, "posts": receipts, "platform_links": links,
+            "instagram_published_at": instagram_at, "confirmed_at": utcnow().isoformat()}
+
 
 def finish(report,day,state,mode):
     guard()
@@ -145,28 +189,36 @@ def finish(report,day,state,mode):
         return
     due=report.due(day)[-1]
     record=state.read(p+"-instagram-container")
-    if mode in ("stage","resume") and utcnow() < due-timedelta(minutes=15):
-        if not record:
-            raise ValueError("No prepared Instagram container; cannot report staging success")
-        # A successful staging run must not depend on a second cron tick.
-        # The planner's bounded lead and the 350-minute job limit cover this wait.
-        print("Prepared Instagram container retained; wait for original publication time")
-    ig=Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
-    if mode in ("stage","resume") and utcnow()<=due+timedelta(minutes=15):
-        if record:
-            wait_until(due)
-            while (not ig.find(record["edition"]) and ig.status(record["id"])=="IN_PROGRESS"
-                   and utcnow()<due+timedelta(minutes=10)):
-                time.sleep(20)
-            if not ig.find(record["edition"]):
-                if utcnow()>due+timedelta(minutes=15):
-                    raise ValueError("Missed Instagram window; no late submission")
-                run_publisher(report,"instagram")
-        else:
-            # Existing post is allowed, but missing container cannot be invented.
-            if not ig.find(edition_key(state,p)):
-                raise ValueError("No prepared Instagram container")
-    b=Buffer(os.environ.get("BUFFER_API_KEY"))
+    ig = None
+    b = None
+    try:
+        ig = Instagram(os.environ.get("META_PAGE_ACCESS_TOKEN"))
+    except Exception as exc:
+        print("Instagram client unavailable:", type(exc).__name__)
+    try:
+        b = Buffer(os.environ.get("BUFFER_API_KEY"))
+    except Exception as exc:
+        print("Buffer client unavailable:", type(exc).__name__)
+    try:
+        if mode in ("stage", "resume") and utcnow() <= due + timedelta(minutes=15):
+            if ig is None:
+                raise DeliveryProofError("Instagram client unavailable")
+            if record:
+                print("Prepared Instagram container retained; wait for original publication time")
+                wait_until(due)
+                while (not ig.find(record["edition"]) and ig.status(record["id"]) == "IN_PROGRESS"
+                       and utcnow() < due + timedelta(minutes=10)):
+                    time.sleep(20)
+                if not ig.find(record["edition"]):
+                    if utcnow() > due + timedelta(minutes=15):
+                        raise DeliveryProofError("Missed Instagram window; no late submission")
+                    run_publisher(report, "instagram")
+            elif not ig.find(edition_key(state, p)):
+                raise DeliveryProofError("No prepared Instagram container")
+    except Exception as exc:
+        # Never replay an uncertain mutation. Buffer proofs still need checking.
+        print("Instagram release not confirmed:", str(exc) if isinstance(exc, DeliveryProofError)
+              else type(exc).__name__)
     wait_until(due+timedelta(minutes=15))
     end=due+timedelta(minutes=25)
     while True:
@@ -174,6 +226,7 @@ def finish(report,day,state,mode):
             receipt=verify_delivery(report,day,state,b,ig)
         except (RuntimeError,ValueError):
             if utcnow()>=end:
+                print("::error::" + (str(sys.exc_info()[1]) if isinstance(sys.exc_info()[1], DeliveryProofError) else "Delivery verification unavailable"))
                 raise
             time.sleep(30)
             continue
