@@ -131,6 +131,32 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"missing or invalid"):
             weekly_runner.verify_delivery(self.r,self.day,self.state,self.buffer,self.ig)
 
+    def test_stage_retry_reconciles_same_edition_without_moving_slot(self):
+        import subprocess
+        failure = subprocess.CalledProcessError(1, ["publisher"])
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,4)), \
+             patch.object(weekly_runner,"run_publisher",side_effect=[failure,None]) as pub, \
+             patch.object(weekly_runner.time,"sleep") as sleep:
+            weekly_runner.stage(self.r,self.day,self.state)
+        self.assertEqual(pub.call_count,2)
+        self.assertEqual(pub.call_args_list[0],pub.call_args_list[1])
+        sleep.assert_called_once_with(30)
+        self.state.write.assert_called_once()
+
+    def test_stage_retry_cannot_cross_cutoff(self):
+        import subprocess
+        failure = subprocess.CalledProcessError(1, ["publisher"])
+        with patch.object(weekly_runner,"guard"), \
+             patch.object(weekly_runner,"utcnow",return_value=at(self.day,5,49)), \
+             patch.object(weekly_runner,"run_publisher",side_effect=failure) as pub, \
+             patch.object(weekly_runner.time,"sleep") as sleep:
+            with self.assertRaises(subprocess.CalledProcessError):
+                weekly_runner.stage(self.r,self.day,self.state)
+        pub.assert_called_once()
+        sleep.assert_not_called()
+        self.state.write.assert_not_called()
+
     def test_no_late_submission(self):
         with patch.object(weekly_runner,"guard"),patch.object(weekly_runner,"utcnow",return_value=at(self.day,7)),patch.object(weekly_runner,"run_publisher") as pub:
             with self.assertRaisesRegex(ValueError,"Missed staging cutoff"):
@@ -250,6 +276,9 @@ class TriggerTests(unittest.TestCase):
             check("workflow_run",{"workflow_run":upstream},True)
             heartbeat=dict(upstream,name="Shorts scheduler heartbeat")
             check("workflow_run",{"workflow_run":heartbeat},True)
+            producer=dict(upstream,name="Produce FPL three-report post")
+            check("workflow_run",{"workflow_run":producer},True)
+            check("workflow_run",{"workflow_run":dict(producer,event="push")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,event="workflow_dispatch")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,conclusion="failure")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,head_branch="other")},False)

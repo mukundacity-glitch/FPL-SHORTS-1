@@ -57,7 +57,21 @@ def stage(report, day, state):
         raise ValueError("Missed staging cutoff; no late scheduling")
     p=prefix(report,day)
     if not state.read(p+"-weekly-staged"):
-        run_publisher(report,"stage")
+        # Reuse the exact selected package. Each publisher reconciles the original
+        # due slot and persists exclusive intent before creating a social post.
+        # An ambiguous write is never replayed by the publisher.
+        for attempt in range(3):
+            if utcnow() >= stage_deadline:
+                raise DeliveryProofError("Missed staging cutoff; no late scheduling")
+            try:
+                run_publisher(report, "stage")
+                break
+            except subprocess.CalledProcessError:
+                delay = 30 * (attempt + 1)
+                if attempt == 2 or utcnow() + timedelta(seconds=delay+60) >= stage_deadline:
+                    raise
+                print(f"::warning::Staging incomplete; reconcile same edition before retry {attempt+2}/3")
+                time.sleep(delay)
         state.write(p+"-weekly-staged",{"due":[d.isoformat() for d in report.due(day)],"at":utcnow().isoformat()})
 
 def wait_until(when):
