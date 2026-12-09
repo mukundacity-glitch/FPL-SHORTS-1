@@ -1,0 +1,74 @@
+name: One-time Points Against sample recovery 2026-12-08
+on:
+  pull_request:
+    paths:
+      - 'ops/oneoff/points_against_20261208.py'
+      - 'ops/oneoff/test_points_against_20261208.py'
+      - '.github/workflows/points-against-recovery-2026-12-08.yml'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/points-against-recovery-2026-12-08.yml']
+permissions:
+  contents: read
+concurrency:
+  group: one-time-points-against-2026-12-08
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests==2.32.5
+      - run: python -m unittest discover -s ops/oneoff -p 'test_points_against_20261208.py' -v
+      - run: python -m compileall -q ops/oneoff
+  recover:
+    needs: test
+    if: github.repository == 'mukundacity-glitch/FPL-SHORTS-1' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Stop expired one-time recovery before rendering
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          if not datetime(2026,12,9,3,55,tzinfo=timezone.utc) <= datetime.now(timezone.utc) < datetime(2026,12,9,4,45,tzinfo=timezone.utc):
+              raise SystemExit('One-time sample window closed; no publication')
+          PY
+      - name: Install original rendering dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r tiktok/day1_video1/requirements.txt
+      - name: Verify original report and render with fresh data
+        working-directory: shorts/points_against
+        run: |
+          python -m unittest -v
+          python -u produce.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: points-against-one-time-2026-12-08
+          path: |
+            shorts/points_against/output/FPL_VORTEX_Points_Against.mp4
+            shorts/points_against/output/audit.json
+            shorts/points_against/output/episode.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Submit one sample to the approved FPL TikTok and Facebook channels and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          MEDIA_RIGHTS_VERIFIED: ${{ vars.MEDIA_RIGHTS_VERIFIED }}
+        run: python -u ops/oneoff/points_against_20261208.py
