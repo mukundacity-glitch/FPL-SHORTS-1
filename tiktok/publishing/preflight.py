@@ -1,5 +1,6 @@
 """Read-only publishing dependency audit. Never print secret values or response bodies."""
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -8,13 +9,31 @@ from run import State, verify_connections, check_rights
 from download_archive import download
 
 
+def safe_reason(exc):
+    """Expose only locally generated, allowlisted diagnostics; never provider bodies."""
+    message = str(exc)
+    fixed = {"Buffer organization mismatch", "Buffer GraphQL operation failed",
+             "Meta operation failed", "Wrong Meta destination", "BUFFER_API_KEY missing",
+             "META_PAGE_ACCESS_TOKEN missing", "Ledger evidence unavailable",
+             "Private archive read token missing", "Archive no longer targets the next deadline"}
+    if message in fixed:
+        return message
+    if re.fullmatch(r"(?:Buffer HTTP|Meta HTTP|Private archive access HTTP) [1-5][0-9]{2}", message):
+        return message
+    if re.fullmatch(r"Incorrect or unavailable Buffer destination: (?:tiktok|facebook) \((?:identity mismatch|disconnected|locked|queue paused)(?:, (?:identity mismatch|disconnected|locked|queue paused))*\)", message):
+        return message
+    if re.match(r"^archive\.(?:generated_at|source_snapshot_at) is stale or future-dated:", message):
+        return "Archive freshness validation failed"
+    return type(exc).__name__
+
+
 def audit():
     failures = []
     def check(name, func):
         try:
             func()
         except Exception as exc:
-            print(f"FAIL {name}: {type(exc).__name__}")
+            print(f"FAIL {name}: {safe_reason(exc)}")
             failures.append(name)
         else:
             print(f"PASS {name}")
