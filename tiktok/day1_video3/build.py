@@ -10,6 +10,8 @@ import csv
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'day1_video1'))
 from player_episode import select_basis
+sys.path.insert(0,str(ROOT.parent/'day1_video2'))
+from archive_reader import validate, review_coverage
 from build_episode import fresh
 from player_data import enrich
 import copied_math as math
@@ -34,11 +36,12 @@ class Snapshot:
     def gameweek(self):return self.next_gw
 
 def build(owned,technical,defence=None):
-    now=datetime.now(timezone.utc);fresh(owned['source_snapshot_at'],now);fresh(technical['generated_at'],now)
+    now=datetime.now(timezone.utc);validate(owned,now);fresh(owned['source_snapshot_at'],now);fresh(technical['generated_at'],now)
     review,nxt,confirmed=select_basis(owned['bootstrap'],owned['fixtures'],now);through=review['id']
     if technical['through']!=through or technical['next_gameweek']!=nxt['id'] or technical['deadline']!=nxt['deadline_time']:raise ValueError('Technical/official round mismatch')
-    expected=[f for f in owned['fixtures'] if f.get('event') and f['event']<=through]
-    if any(not f.get('finished') for f in expected) or technical['fixture_count']!=len(expected):raise ValueError('Incomplete immediate round coverage')
+    expected,pending=review_coverage(owned['fixtures'],through,owned['source_snapshot_at'])
+    if technical.get('pending_fixture_ids',[])!=pending or technical['fixture_count']!=len(expected):raise ValueError('Incomplete review fixture coverage')
+    confirmed=confirmed and not pending
     season=f"{int(nxt['deadline_time'][:4])-(int(nxt['deadline_time'][5:7])<7)}";snap=Snapshot(owned,season,nxt['id']);session=LocalSession(technical)
     chapters=[]
     for day,kind in [(3,'sweeper'),(4,'box')]:
