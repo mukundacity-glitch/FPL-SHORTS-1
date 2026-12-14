@@ -10,6 +10,8 @@ import requests
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'day1_video1'))
 from player_episode import select_basis
+sys.path.insert(0,str(ROOT.parent/'day1_video2'))
+from archive_reader import validate, review_coverage
 from build_episode import fresh, github_api_get
 CORE='https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/'
 
@@ -44,10 +46,9 @@ def public_match(url,fixture,teams,identity):
     return rows,{'provider':'FotMob public match page','url':response.url,'retrieved_at':datetime.now(timezone.utc).isoformat(),'html_sha256':hashlib.sha256(response.content).hexdigest(),'score_checked':True,'kickoff_checked':True,'identity_codes':[int(p['optaId']) for p in page['content']['playerStats'].values() if p['stats']]}
 
 def refresh(owned_path,out):
-    owned=json.load(gzip.open(owned_path,'rt'));now=datetime.now(timezone.utc);fresh(owned['source_snapshot_at'],now)
+    now=datetime.now(timezone.utc);owned=validate(json.load(gzip.open(owned_path,'rt')),now);fresh(owned['source_snapshot_at'],now)
     b=owned['bootstrap'];fixtures=owned['fixtures'];review,nxt,confirmed=select_basis(b,fixtures,now);gw=review['id']
-    games=[f for f in fixtures if f.get('event') and f['event']<=gw]
-    if any(not f.get('finished') for f in games):raise ValueError('Immediately preceding round still has unplayed matches; do not substitute')
+    games,pending=review_coverage(fixtures,gw,owned['source_snapshot_at'])
     with requests.Session() as session:
         response=github_api_get(session,'https://api.github.com/repos/olbauday/FPL-Core-Insights/commits/main',timeout=(10,40))
         response.raise_for_status()
@@ -63,7 +64,19 @@ def refresh(owned_path,out):
     with ThreadPoolExecutor(max_workers=6) as pool:
         values=list(pool.map(one,range(1,gw+1)))
     for week,rows,matches in values:
-        completed=[f for f in games if f['event']==week];present={r['match_id'] for r in rows if float(r.get('minutes_played') or 0)>0}
+        completed=[f for f in games if f['event']==week]
+        if pending and week==gw:
+            pending_fixtures=[f for f in fixtures if f['id'] in pending]
+            def match_identity(m,f):
+                return teams[f['team_h']]['code']==int(float(m['home_team'])) and teams[f['team_a']]['code']==int(float(m['away_team']))
+            omitted={m['match_id'] for m in matches if any(match_identity(m,f) for f in pending_fixtures)}
+            if any(r['match_id'] in omitted and float(r.get('minutes_played') or 0)>0 for r in rows):raise ValueError('Pending match already contains technical data; refresh official snapshot')
+            matches=[m for m in matches if m['match_id'] not in omitted]
+            rows=[r for r in rows if r['match_id'] not in omitted]
+            if any(sum(match_identity(m,f) for f in completed)!=1 for m in matches):raise ValueError('Unexpected technical match identity')
+            if len(matches)!=len(completed) or len({m['match_id'] for m in matches})!=len(completed):raise ValueError('Incomplete completed match metadata')
+            if any(r['match_id'] not in {m['match_id'] for m in matches} for r in rows):raise ValueError('Unverified technical player match')
+        present={r['match_id'] for r in rows if float(r.get('minutes_played') or 0)>0}
         for match in matches:
             if match['match_id'] in present:continue
             candidates=[f for f in completed if teams[f['team_h']]['code']==int(float(match['home_team'])) and teams[f['team_a']]['code']==int(float(match['away_team']))]
@@ -75,7 +88,7 @@ def refresh(owned_path,out):
         covered={r['match_id'] for r in rows if float(r.get('minutes_played') or 0)>0}
         if len(covered)!=len(completed):raise ValueError('Incomplete round technical coverage')
         batches[str(week)]=rows
-    result={'generated_at':now.isoformat(),'core_commit':commit,'through':gw,'next_gameweek':nxt['id'],'deadline':nxt['deadline_time'],'fixture_count':len(games),'identity':identity,'batches':batches,'fallback_receipts':receipts,'scope':'Premier League only; current FPL identities; archive blank values retain original source zero convention'}
+    result={'generated_at':now.isoformat(),'core_commit':commit,'through':gw,'next_gameweek':nxt['id'],'deadline':nxt['deadline_time'],'fixture_count':len(games),'pending_fixture_ids':pending,'identity':identity,'batches':batches,'fallback_receipts':receipts,'scope':'Premier League only; current FPL identities; archive blank values retain original source zero convention'}
     out=Path(out);out.parent.mkdir(parents=True,exist_ok=True);temp=out.with_suffix('.tmp')
     with gzip.open(temp,'wt',encoding='utf-8') as file:json.dump(result,file,separators=(',',':'))
     temp.replace(out);print(f'Technical archive verified: GW1–{gw}, {len(games)} fixtures, {len(receipts)} public fallbacks',flush=True)

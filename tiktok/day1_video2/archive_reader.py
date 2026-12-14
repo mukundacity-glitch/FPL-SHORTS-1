@@ -3,6 +3,49 @@ import gzip,hashlib,json
 from pathlib import Path
 from datetime import datetime,timezone,timedelta
 
+
+def review_coverage(fixtures, through, snapshot_at):
+    """Only completed fixtures; only the review round may have unplayed games."""
+    snapshot = datetime.fromisoformat(snapshot_at.replace('Z', '+00:00')) if isinstance(snapshot_at, str) else snapshot_at
+    if snapshot.utcoffset() is None:
+        raise ValueError('Naive archive snapshot timestamp')
+    completed, pending = [], []
+    review = [f for f in fixtures if f.get('event') == through]
+    if not review:
+        raise ValueError('No official review fixtures')
+    for f in fixtures:
+        if not f.get('event') or not 1 <= f['event'] <= through:
+            continue
+        if ((f.get('finished') or f.get('finished_provisional'))
+                and f.get('team_h_score') is not None and f.get('team_a_score') is not None):
+            completed.append(f)
+            continue
+        if f['event'] != through:
+            raise ValueError('Unfinished historical fixture; no older substitution')
+        kickoff = f.get('kickoff_time')
+        if (not kickoff or datetime.fromisoformat(kickoff.replace('Z', '+00:00')) <= snapshot
+                or f.get('started') or f.get('team_h_score') is not None or f.get('team_a_score') is not None):
+            raise ValueError('Review fixture underway or status ambiguous; retry after score lock')
+        pending.append(f['id'])
+    if not any(f['event'] == through for f in completed):
+        raise ValueError('No completed review fixture')
+    return completed, sorted(pending)
+
+
+def review_period(period, fixtures, through, snapshot_at):
+    completed, pending = review_coverage(fixtures, through, snapshot_at)
+    if period['gameweek'] not in (through, through-1):
+        raise ValueError('Historical reporting period has a gap')
+    if not pending and period['gameweek'] != through:
+        raise ValueError('Whole round coverage mismatch')
+    return {**period, 'gameweek': through, 'range': f'GW1–GW{through}',
+            'fixtures': completed, 'fixture_count': len(completed),
+            'pending_fixture_ids': pending,
+            'provisional': bool(pending or period.get('provisional')),
+            'status': 'Provisional FPL data' if pending or period.get('provisional') else 'FPL data checked',
+            'cutoff_utc': max(f['kickoff_time'] for f in completed)}
+
+
 def validate(data,now=None,max_hours=24):
     now=now or datetime.now(timezone.utc)
     if data.get('schema_version')!=1:raise ValueError('Unsupported archive schema')
@@ -17,7 +60,10 @@ def validate(data,now=None,max_hours=24):
     if data['next_gameweek']!=through+1:raise ValueError('Previous/next gameweek mismatch')
     upcoming=[e for e in data['bootstrap']['events'] if datetime.fromisoformat(e['deadline_time'].replace('Z','+00:00'))>now]
     if not upcoming or min(upcoming,key=lambda e:e['deadline_time'])['id']!=data['next_gameweek']:raise ValueError('Archive no longer targets the next deadline')
-    fixtures={f['id']:f for f in data['fixtures'] if f.get('event') and 1<=f['event']<=through}
+    completed,pending=review_coverage(data['fixtures'],through,data['source_snapshot_at'])
+    if pending != data.get('period',{}).get('pending_fixture_ids',[]):raise ValueError('Archive pending fixture metadata mismatch')
+    if pending and (data.get('review_confirmed') or not data.get('period',{}).get('provisional')):raise ValueError('Partial archive must be provisional')
+    fixtures={f['id']:f for f in completed}
     records={r['fixture_id']:r for r in data['timelines']}
     if len(records)!=len(data['timelines']) or set(records)!=set(fixtures):raise ValueError('Missing/duplicate season fixture timelines')
     if set(data['live'])!={str(gw) for gw in range(1,through+1)}:raise ValueError('Missing prior gameweek history')
