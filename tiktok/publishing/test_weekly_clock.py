@@ -170,6 +170,8 @@ class DeliveryTests(unittest.TestCase):
         from datetime import timedelta
         self.receipts.clear()
         next_day = self.day + timedelta(days=2)
+        self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(next_day,6)), "missed")
+        self.receipts[self.p+"-weekly-missed"]={"status":"missed"}
         self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(next_day,6)), "idle")
         self.receipts[self.p+"-tiktok-intent"]={"edition":self.key}
         self.assertEqual(weekly_runner.gate(self.r,self.day,self.state,at(next_day,6)), "verify")
@@ -201,6 +203,13 @@ class DeliveryTests(unittest.TestCase):
         publish.assert_called_once_with(self.r,"instagram")
         self.assertEqual(wait.call_args_list[0].args,(self.r.due(self.day)[-1],))
         self.state.write.assert_called_once()
+
+    def test_finish_without_intent_fails_immediately(self):
+        self.receipts.clear()
+        with patch.object(weekly_runner,"guard"), patch.object(weekly_runner,"wait_until") as wait:
+            with self.assertRaisesRegex(ValueError,"No staging intent or receipt"):
+                weekly_runner.finish(self.r,self.day,self.state,"stage")
+        wait.assert_not_called()
 
     def test_missing_container_does_not_skip_other_destinations(self):
         import native
@@ -278,6 +287,9 @@ class TriggerTests(unittest.TestCase):
             check("workflow_run",{"workflow_run":heartbeat},True)
             producer=dict(upstream,name="Produce FPL three-report post")
             check("workflow_run",{"workflow_run":producer},True)
+            check("workflow_run",{"workflow_run":dict(producer,conclusion="failure")},True)
+            check("workflow_run",{"workflow_run":dict(producer,conclusion="cancelled")},False)
+            check("workflow_run",{"workflow_run":dict(producer,conclusion="failure",head_repository={"full_name":"other/repo"})},False)
             check("workflow_run",{"workflow_run":dict(producer,event="push")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,event="workflow_dispatch")},False)
             check("workflow_run",{"workflow_run":dict(heartbeat,conclusion="failure")},False)

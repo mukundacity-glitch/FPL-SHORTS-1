@@ -33,7 +33,16 @@ def audit():
         if not os.environ.get("FPL_DATA_READ_TOKEN"):
             print("FPL_DATA_READ_TOKEN not configured; testing built-in token fallback")
         with tempfile.TemporaryDirectory() as d:
-            download(Path(d) / "archive.json.gz")
+            path=Path(d) / "archive.json.gz"
+            download(path)
+            # Use the same strict consumer contract as the affected video.
+            import importlib.util
+            reader=Path(__file__).resolve().parents[1]/"day1_video2"/"archive_reader.py"
+            spec=importlib.util.spec_from_file_location("shorts_archive_reader",reader)
+            module=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            archive=module.load(path)
+            print("Verified archive generated_at:",archive["generated_at"])
     check("FPL_DATA_READ_TOKEN / archive access", archive)
     print("Read-only checks do not certify every future write scope or scheduler availability.")
     return failures

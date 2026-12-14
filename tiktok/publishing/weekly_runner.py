@@ -34,11 +34,9 @@ def gate(report, day, state, now):
                   container=bool(state.read(p+"-instagram-container")),
                   verified=bool(state.read(p+"-weekly-verified")))
     if mode == "verify" and not edition_evidence(state,p):
-        # The older read-only sweep exists for unresolved receipts only. Do
-        # not report the same never-started historical slot every morning.
-        if now > report.due(day)[-1] + timedelta(hours=12):
-            return "idle"
-        return "missed"
+        # A delayed scheduler must still report a missed edition once. Never
+        # stage historical slots; the write-once alert prevents repeat noise.
+        return "idle" if state.read(p+"-weekly-missed") else "missed"
     return mode
 
 def run_publisher(report, command):
@@ -184,9 +182,9 @@ def verify_delivery(report, day, state, buffer, ig):
         errors.append(str(exc))
     except Exception as exc:
         errors.append(f"instagram verification unavailable ({type(exc).__name__})")
-    print("Platform publication proof:", json.dumps(
-        {p: ("confirmed" if p in receipts else "unconfirmed")
-         for p in ("tiktok", "facebook", "instagram")}, sort_keys=True))
+    statuses = {p: ("confirmed" if p in receipts else "unconfirmed")
+                for p in ("tiktok", "facebook", "instagram")}
+    print("Platform publication proof:", json.dumps(statuses, sort_keys=True))
     if errors:
         raise DeliveryProofError(f"{report.name}: " + "; ".join(errors))
     return {"edition": key, "posts": receipts, "platform_links": links,
@@ -201,6 +199,8 @@ def finish(report,day,state,mode):
     if state.read(p+"-weekly-verified"):
         print("Edition already confirmed; no additional posts")
         return
+    if not edition_evidence(state,p):
+        raise DeliveryProofError("No staging intent or receipt; retry production before cutoff")
     due=report.due(day)[-1]
     record=state.read(p+"-instagram-container")
     ig = None
@@ -240,18 +240,27 @@ def finish(report,day,state,mode):
             receipt=verify_delivery(report,day,state,b,ig)
         except (RuntimeError,ValueError):
             if utcnow()>=end:
-                print("::error::" + (str(sys.exc_info()[1]) if isinstance(sys.exc_info()[1], DeliveryProofError) else "Delivery verification unavailable"))
+                reason = str(sys.exc_info()[1]) if isinstance(sys.exc_info()[1], DeliveryProofError) else "Delivery verification unavailable"
+                print("::error::" + reason)
+                if os.environ.get("GITHUB_STEP_SUMMARY"):
+                    with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+                        print("### Platform delivery failure\n"+reason,file=summary)
                 raise
             time.sleep(30)
             continue
         if not state.read(p+"-weekly-verified"):
             state.write(p+"-weekly-verified",receipt)
         print("Confirmed actual publications:",json.dumps(receipt["posts"],sort_keys=True))
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+                print("### Confirmed platform publications",file=summary)
+                for platform,link in receipt.get("platform_links",{}).items():
+                    print(f"- {platform}: {link}",file=summary)
         return
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("command",choices=("plan","gate","stage","finish"))
+    parser.add_argument("command",choices=("plan","gate","stage","finish","missed"))
     parser.add_argument("--report",choices=[r.name for r in REPORTS])
     parser.add_argument("--day",type=date.fromisoformat)
     parser.add_argument("--mode",choices=("stage","resume","verify"))
@@ -278,6 +287,12 @@ def main():
         print(f"{report.name} {args.day}: {mode}")
     elif args.command=="stage":
         stage(report,args.day,state)
+    elif args.command=="missed":
+        p=prefix(report,args.day)
+        if edition_evidence(state,p) or utcnow() < report.due(args.day)[-1]:
+            raise DeliveryProofError("Edition requires reconciliation, not a missed-slot receipt")
+        if not state.read(p+"-weekly-missed"):
+            state.write(p+"-weekly-missed",{"status":"missed","due":[d.isoformat() for d in report.due(args.day)],"at":utcnow().isoformat()})
     else:
         finish(report,args.day,state,args.mode)
 

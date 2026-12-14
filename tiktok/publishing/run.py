@@ -200,7 +200,12 @@ def verify_connections(only=None):
                 or channel["name"].lower().lstrip("@") != expected[platform]
                 or channel["isDisconnected"] or channel["isLocked"]
                 or channel["isQueuePaused"]):
-            raise ValueError("Incorrect or unavailable Buffer destination: " + platform)
+            reasons=[]
+            if channel["id"] != c or channel["service"].lower() != platform or channel["name"].lower().lstrip("@") != expected[platform]:
+                reasons.append("identity mismatch")
+            for field,label in (("isDisconnected","disconnected"),("isLocked","locked"),("isQueuePaused","queue paused")):
+                if channel[field]: reasons.append(label)
+            raise ValueError("Incorrect or unavailable Buffer destination: " + platform + " (" + ", ".join(reasons) + ")")
         next(iter(b.posts(c)), None)
         print("Verified connected Buffer destination:", platform)
     if not only:

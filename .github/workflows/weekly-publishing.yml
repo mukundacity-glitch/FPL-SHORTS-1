@@ -46,7 +46,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.repository == 'mukundacity-glitch/FPL-SHORTS-1' &&
       (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.live == true) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.conclusion == 'success' || (github.event.workflow_run.name == 'Produce FPL three-report post' && github.event.workflow_run.conclusion == 'failure')) && github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.name == 'Refresh official FPL data' || github.event.workflow_run.name == 'Shorts scheduler heartbeat' || github.event.workflow_run.name == 'Produce FPL three-report post') &&
       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
@@ -185,6 +185,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Stage verified Buffer posts and Instagram container
+        id: staging
         if: steps.gate.outputs.mode == 'stage'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,7 +193,10 @@ jobs:
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: python tiktok/publishing/weekly_runner.py stage --report "$REPORT" --day "$DAY"
       - name: Publish at unchanged Instagram time and verify actual delivery
-        if: '!cancelled() && (steps.gate.outputs.mode == ''stage'' || steps.gate.outputs.mode == ''resume'' || steps.gate.outputs.mode == ''verify'')'
+        if: >-
+          !cancelled() && ((steps.gate.outputs.mode == 'stage' &&
+          (steps.staging.outcome == 'success' || steps.staging.outcome == 'failure')) ||
+          steps.gate.outputs.mode == 'resume' || steps.gate.outputs.mode == 'verify')
         env:
           GH_TOKEN: ${{ github.token }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
@@ -201,7 +205,10 @@ jobs:
         run: python tiktok/publishing/weekly_runner.py finish --report "$REPORT" --day "$DAY" --mode "$MODE"
       - name: Report missed staging without a false success
         if: steps.gate.outputs.mode == 'missed'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          python tiktok/publishing/weekly_runner.py missed --report "$REPORT" --day "$DAY"
           echo "::error::No staging or publication evidence for $REPORT on $DAY; fixed slot missed. No duplicate or late post submitted."
           echo "### Missed publishing slot: $REPORT / $DAY" >> "$GITHUB_STEP_SUMMARY"
           exit 1
@@ -211,6 +218,9 @@ jobs:
           echo "::error::Delivery incomplete for $REPORT / $DAY. Check individual platform publication proof."
           echo "### Delivery incomplete: $REPORT / $DAY" >> "$GITHUB_STEP_SUMMARY"
           echo "Inspect platform-specific verification logs and persistent receipts before retrying. A rendered artifact or accepted queue item is not publication proof." >> "$GITHUB_STEP_SUMMARY"
+      - name: Explicit no-op status (not a publication)
+        if: steps.gate.outputs.mode == 'idle'
+        run: echo "No live submission needed for $REPORT / $DAY; this is not publication evidence." >> "$GITHUB_STEP_SUMMARY"
   report-preview:
     name: Real report and offline video (no publishing)
     if: github.event_name == 'pull_request'
