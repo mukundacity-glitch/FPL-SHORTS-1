@@ -6,13 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT.parent/'day1_video1'))
-from build_episode import fetch_model
+from build_episode import fetch_model, fresh
 from forecast_validation import validate_model
 from player_episode import select_basis
 from player_data import enrich
 import notebook_core as core
 
-from archive_reader import load as load_archive
+from archive_reader import load as load_archive, review_period
 
 def cumulative_from_archive(bootstrap,period,data):
     fields=('minutes','expected_goals','goals_scored','defensive_contribution')
@@ -30,7 +30,9 @@ def build(snapshot,model,receipt,cache,owned_archive=None):
     if owned_archive is None:raise ValueError("Verified owned archive required; no live provider fallback")
     now=datetime.now(timezone.utc);b=snapshot['bootstrap'];fixtures=snapshot['fixtures']
     review,upcoming,confirmed=select_basis(b,fixtures,now);period=core.reporting_period(b,fixtures)
-    if period['gameweek']!=review['id'] or review['id']!=upcoming['id']-1:raise ValueError('Previous whole gameweek is incomplete: no older substitute')
+    if review['id']!=upcoming['id']-1:raise ValueError('Previous gameweek mismatch')
+    period=review_period(period,fixtures,review['id'],snapshot['retrieved_at'])
+    confirmed=confirmed and not period['provisional']
     validate_model(model,now,upcoming['id'],upcoming['deadline_time'])
     snapshot['period']=period
     limited=cumulative_from_archive(b,period,owned_archive)
